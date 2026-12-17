@@ -208,35 +208,19 @@ def render(name, views=(('front', (0, -1, 0.05)), ('side', (1, 0, 0.05)), ('face
     bpy.data.objects.remove(cam)
 
 
-def export(name):
+def export(name, image_format='JPEG'):
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + '.glb'), export_format='GLB',
                               export_yup=True, export_skins=True, export_animations=False,
-                              export_image_format='JPEG', export_jpeg_quality=85)
+                              export_image_format=image_format, export_jpeg_quality=85)
     print('EXPORTED', name, os.path.getsize(os.path.join(OUT, name + '.glb')))
 
 
 # =====================================================================
-def build_thor():
-    reset(); imp('thortexturedrigged')
-    ob = {o.name: o for o in bpy.context.scene.objects}
-    face, body, cape = ob['Object_127'], ob['Object_128'], ob['Object_131']
-    # Ragnarok: rambut pendek (pakai rambut cepak di mesh wajah), tanpa helm, tanpa palu (Mjolnir sudah hancur)
-    for n in ('Object_129', 'Object_130'): bpy.data.objects.remove(ob[n])
-    # helm + pelindung pipi + sayap: semua bagian badan yang seluruhnya di area kepala
-    print('helmet verts', delete_parts(body, lambda a, b: a.z > 1.55 and b.z > 1.78))
-    print('hammer verts', delete_parts(cape, lambda a, b: a.y > 0.40))
-    # Kulit lebih cerah (Chris Hemsworth)
-    def lighten(px):
-        hue, sat, val = hsv(px)
-        skin = (hue > 5) & (hue < 38) & (sat > 0.18) & (sat < 0.85) & (val > 0.08)
-        out = px.copy()
-        fair = 1 - (1 - px[..., :3]) * 0.55
-        fair = fair * np.array([1.0, 0.9, 0.8], np.float32)
-        out[..., :3] = np.where(skin[..., None], fair, px[..., :3])
-        return out
-    for o in (face, body):
-        img = img_of(o.data.materials[0])
-        if img: edit_image(img, lighten, 'fair')
+SCALP_Z = 0.5  # bagian atas mesh wajah Thor (0 dagu .. 1 ubun-ubun) yang berisi rambut
+
+
+def add_eyepatch(face):
+    """Tidak dipakai lagi (Thor baru memakai penutup mata setelah adegan ini). Disimpan kalau dibutuhkan."""
     # Penutup mata kanan (hilang di Ragnarok), ikut tulang kepala
     before = set(bpy.context.scene.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(MD, 'eye_patch_free', 'scene.gltf'))
@@ -268,8 +252,80 @@ def build_thor():
     bpy.ops.object.select_all(action='DESELECT')
     patch.select_set(True); face.select_set(True); bpy.context.view_layer.objects.active = face
     bpy.ops.object.join()
+
+
+def add_bruise(face):
+    """Lebam gelap di mata kanan Thor (0:16, 1:41 di film). UV wajah dicerminkan (kedua mata memakai piksel
+    yang sama), jadi lebam dibuat sebagai lapisan poligon tipis di atas mata kanan dengan tekstur ber-alpha."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = face.evaluated_get(dg); em = ev.to_mesh()
+    wp = [face.matrix_world @ v.co for v in em.vertices]
+    ev.to_mesh_clear()
+    E, R = Vector((0.079, -0.033, 1.889)), 0.05  # pusat mata kanan (tulang ch_thor_Bn_R_eye), model asli: depan = +X
+    bm = bmesh.new(); bm.from_mesh(face.data); bm.verts.ensure_lookup_table()
+    def near(f):
+        c = sum((wp[v.index] for v in f.verts), Vector()) / len(f.verts)
+        return (c - E).length < R and c.x > E.x - 0.005
+    sel = [f for f in bm.faces if near(f)]
+    new = [g for g in bmesh.ops.duplicate(bm, geom=sel)['geom'] if isinstance(g, bmesh.types.BMFace)]
+    bm.normal_update()
+    sc = face.matrix_world.to_scale().x
+    for v in {v for f in new for v in f.verts}: v.co += v.normal * (0.0012 / sc)
+    img = bpy.data.images.new('thor_bruise', 64, 64, alpha=True)
+    yy, xx = np.mgrid[0:64, 0:64] / 63.0 - 0.5
+    r = np.sqrt(xx ** 2 + yy ** 2) / 0.5
+    px = np.zeros((64, 64, 4), np.float32)
+    px[..., 0], px[..., 1], px[..., 2] = 0.10 + 0.12 * r, 0.02 + 0.03 * r, 0.03 + 0.03 * r  # hitam di tengah, ungu-merah di tepi
+    px[..., 3] = np.clip((1 - r) * 1.6, 0, 1) ** 0.8
+    img.pixels = px.ravel(); img.pack()
+    mat = bpy.data.materials.new('Thor_Bruise'); mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    tex = mat.node_tree.nodes.new('ShaderNodeTexImage'); tex.image = img
+    mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    mat.node_tree.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
+    try: mat.blend_method = 'BLEND'
+    except Exception: pass
+    face.data.materials.append(mat)
+    mi = len(face.data.materials) - 1
+    uv = bm.loops.layers.uv.active
+    for f in new:
+        f.material_index = mi
+        for l in f.loops:
+            w = face.matrix_world @ l.vert.co
+            l[uv].uv = (0.5 + (w.y - E.y) / (2 * R), 0.5 + (w.z - E.z) / (2 * R))
+    bm.to_mesh(face.data); bm.free()
+    print('bruise faces', len(new))
+
+
+def build_thor():
+    reset(); imp('thortexturedrigged')
+    ob = {o.name: o for o in bpy.context.scene.objects}
+    face, body, cape = ob['Object_127'], ob['Object_128'], ob['Object_131']
+    # Ragnarok: rambut pendek (pakai rambut cepak di mesh wajah), tanpa helm, tanpa palu (Mjolnir sudah hancur)
+    for n in ('Object_129', 'Object_130'): bpy.data.objects.remove(ob[n])
+    # helm + pelindung pipi + sayap: semua bagian badan yang seluruhnya di area kepala
+    print('helmet verts', delete_parts(body, lambda a, b: a.z > 1.55 and b.z > 1.78))
+    print('hammer verts', delete_parts(cape, lambda a, b: a.y > 0.40))
+    # Kulit lebih cerah (Chris Hemsworth)
+    def lighten(px):
+        hue, sat, val = hsv(px)
+        skin = (hue > 5) & (hue < 38) & (sat > 0.18) & (sat < 0.85) & (val > 0.08)
+        out = px.copy()
+        fair = 1 - (1 - px[..., :3]) * 0.55
+        fair = fair * np.array([1.0, 0.9, 0.8], np.float32)
+        out[..., :3] = np.where(skin[..., None], fair, px[..., :3])
+        return out
+    # Rambut di tekstur wajah warnanya mirip kulit: jangan ikut dicerahkan
+    fimg = img_of(face.data.materials[0])
+    scalp = uv_mask(face, fimg, lambda cz, cx: cz > SCALP_Z)
+    def keep_hair(px):
+        hair = scalp & (hsv(px)[0] > 23)  # rambut hue ~27, kulit < 21
+        return np.where(hair[..., None], px, lighten(px))
+    edit_image(fimg, keep_hair, 'fair')
+    edit_image(img_of(body.data.materials[0]), lighten, 'fair')
+    add_bruise(face)  # di adegan ini mata kanan Thor masih luka/lebam, belum pakai penutup mata
     normalize(1.9, -90)
-    render('thor'); export('thor')
+    render('thor'); export('thor', 'AUTO')  # AUTO: tekstur lebam tetap PNG ber-alpha
 
 
 def build_hela():

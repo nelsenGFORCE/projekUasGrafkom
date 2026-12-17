@@ -24,17 +24,24 @@ document.body.appendChild(hud);
 
 let time = 0, playing = true, freeCam = false, showHud = true;
 
+// Audio asli film (assets/scene_audio.mp3, detik 0 = detik 0 cutscene). Audio jadi jam utama
+// supaya gambar tidak bergeser dari suara; bagian audio setelah END tidak diputar.
+const audio = new Audio('assets/scene_audio.mp3');
+audio.preload = 'auto';
+const startAudio = () => { if (playing && time < END) audio.play().catch(() => {}); }; // browser butuh klik/tombol dulu
+
 function updateHUD() {
     const mm = Math.floor(time / 60), ss = (time % 60).toFixed(1).padStart(4, '0');
     hud.textContent = `${mm}:${ss} / 2:08 ${playing ? '' : '(PAUSE)'}${freeCam ? ' [FREE CAM]' : ''}
 Shot: ${shotName()}${isBlocked() ? '  << BLOCKED' : ''}
 Ambient ${lighting.ambientOn ? 'ON' : 'OFF'} | Diffuse ${lighting.diffuseOn ? 'ON' : 'OFF'} | Specular ${lighting.specularOn ? 'ON' : 'OFF'}
-Space: pause | <-/->: seek 5s | R: restart | F: free cam
+Space: pause | <-/->: seek 5s | R: restart | F: free cam | Suara: ${audio.paused ? 'OFF (klik / tekan R)' : 'ON'}
 1/2/3: ambient/diffuse/specular | H: sembunyikan HUD (untuk rekam)`;
 }
 
 function seek(t) {
     time = THREE.MathUtils.clamp(t, 0, END);
+    audio.currentTime = time;
     resetShot();
 }
 
@@ -59,13 +66,19 @@ window.addEventListener('keydown', (e) => {
     if (k === '1') lighting.ambientOn = !lighting.ambientOn;
     if (k === '2') lighting.diffuseOn = !lighting.diffuseOn;
     if (k === '3') toggleSpecular();
+    startAudio();
 });
+window.addEventListener('pointerdown', startAudio);
 
 window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
 });
+
+// Buka langsung di detik tertentu untuk mengecek satu shot: index.html?t=23.1 (berhenti di sana)
+const startAt = new URLSearchParams(location.search).get('t');
+if (startAt !== null) { seek(+startAt); playing = false; }
 
 // Helper collision tampil saat HUD tampil
 camHelper.visible = true;
@@ -79,7 +92,9 @@ var time_prev = 0;
 function animate(now) {
     const dt = Math.min((now - time_prev) / 1000, 0.1); // detik, dibatasi saat tab tidak aktif
     time_prev = now;
-    if (playing && time < END) time = Math.min(time + dt, END);
+    const audioOn = !audio.paused && !audio.ended;
+    if (playing && time < END) time = Math.min(audioOn ? audio.currentTime : time + dt, END);
+    if (audioOn && (!playing || time >= END)) audio.pause();
 
     updateWorld(time, curTarget);
     if (freeCam) controls.update();
