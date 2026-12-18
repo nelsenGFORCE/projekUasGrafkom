@@ -18,7 +18,7 @@ const ASGARD = new V3(0, 0, -1200); // kota Asgard + medan perang
 const SWITCH = { toField: 17.6, toBalcony: 92, toAsgard: 104.8 };
 const VISIONS = [[9.0, 9.8], [12.0, 12.6], [15.0, 15.8]]; // kilasan Odin di padang selagi Thor ditekan Hela
 const END = 128;
-const RAIL_TOP = 1.11; // tinggi permukaan atas pagar batu
+const RAIL_TOP = 1.0; // tinggi permukaan atas pagar batu (setinggi pinggang Thor, seperti di film)
 
 // =====================================================================
 // LIGHTING (Meet 9): ambient, hemisphere, directional + shadow, point
@@ -146,16 +146,17 @@ const stone = phong(0x9a8f7e, 0x333333, 20);
 const darkStone = phong(0x5e564c, 0x222222, 15);
 const gold = phong(0xc9a24a, 0xffffff, 90);
 addBox(scene, new V3(40, 0.2, 16), at(BALCONY, 0, -0.1, 8.4), stone);              // lantai teras
-addBox(scene, new V3(40, 0.15, 0.8), at(BALCONY, 0, 0.075, 0), stone);             // kaki pagar
-addBox(scene, new V3(40, 0.22, 0.9), at(BALCONY, 0, RAIL_TOP - 0.11, 0), stone);   // papan atas pagar
-const baluster = new THREE.CylinderGeometry(0.07, 0.09, 0.78, 8);
+addBox(scene, new V3(40, 0.15, 0.5), at(BALCONY, 0, 0.075, 0), stone);             // kaki pagar
+addBox(scene, new V3(40, 0.22, 0.5), at(BALCONY, 0, RAIL_TOP - 0.11, 0), stone);   // papan atas pagar (selebar punggung Thor)
+const BAL_H = RAIL_TOP - 0.37; // baluster mengisi celah antara kaki pagar dan papan atas
+const baluster = new THREE.CylinderGeometry(0.07, 0.09, BAL_H, 8);
 for (let x = -19.8; x <= 19.8; x += 0.35) {
     const b = new THREE.Mesh(baluster, stone);
-    b.position.copy(at(BALCONY, x, 0.54, 0));
+    b.position.copy(at(BALCONY, x, 0.15 + BAL_H / 2, 0));
     b.castShadow = b.receiveShadow = true;
     scene.add(b);
 }
-for (const x of [-18, -14, -10, -6, -2.4, 2.4, 6, 10, 14, 18]) addBox(scene, new V3(0.8, 1.35, 1), at(BALCONY, x, 0.67, 0), stone); // tiang pagar
+for (const x of [-18, -14, -10, -6, -2.4, 2.4, 6, 10, 14, 18]) addBox(scene, new V3(0.8, RAIL_TOP + 0.24, 0.65), at(BALCONY, x, (RAIL_TOP + 0.24) / 2, 0), stone); // tiang pagar
 addBox(scene, new V3(40, 22, 1.5), at(BALCONY, 0, 11, 9), darkStone);             // dinding istana
 for (const x of [-12, -7, -3.2, 3.2, 7, 12]) addBox(scene, new V3(1.4, 14, 1.4), at(BALCONY, x, 7, 7.8), stone); // pilar
 addBox(scene, new V3(8, 1.2, 1.6), at(BALCONY, 0, 9.6, 7.9), gold);               // ambang pintu
@@ -193,13 +194,14 @@ const dagger = new THREE.Group();
 const bladeGeo = new THREE.ConeGeometry(0.03, 0.42, 4).translate(0, 0.27, 0).rotateX(PI / 2);
 dagger.add(new THREE.Mesh(bladeGeo, phong(0x0c140f, 0x99ffbb, 140)));
 dagger.add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 6).rotateX(PI / 2), phong(0x1a3a22, 0x447755, 40)));
-scene.add(dagger);
+dagger.visible = false; // dipasang sebagai anak tulang tangan kiri Hela saat hela.glb selesai dimuat
 
-// Thor telentang di atas pagar (punggung di papan atas, kepala menggantung ke luar), armor metalik
+// Thor didorong melengkung ke belakang di atas pagar: kaki di lantai teras, punggung di papan atas,
+// kepala menggantung ke luar (-Z), lengan terbentang di sepanjang pagar. Armor metalik
 const thorArmor = phong(0x2a2f38, 0xffffff, 120);
 const thorRail = makePerson(thorArmor, 1.9);
 addCape(thorRail);
-thorRail.position.copy(at(BALCONY, 0, RAIL_TOP, 0));
+thorRail.position.copy(BALCONY);
 
 // --- Padang rumput: Thor berdiri lalu berbalik ke Odin di belakangnya ---
 addGround(FIELD, 500, 0x4f6b3a);
@@ -266,6 +268,45 @@ function aim(bone, child, dir) {
     const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
     bone.quaternion.copy(parentQ.multiply(turn.multiply(bone.getWorldQuaternion(new THREE.Quaternion()))));
     bone.updateWorldMatrix(false, true);
+}
+
+// Putar tulang sebesar angle di sekitar sumbu dunia (menekuk punggung/pinggul tanpa peduli sumbu lokal rig)
+function bend(bone, axis, angle) {
+    bone.updateWorldMatrix(true, false);
+    const turn = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    bone.quaternion.copy(parentQ.multiply(turn.multiply(bone.getWorldQuaternion(new THREE.Quaternion()))));
+    bone.updateWorldMatrix(false, true);
+}
+const X_AXIS = new V3(1, 0, 0), Z_AXIS = new V3(0, 0, 1);
+
+// IK dua tulang (bahu -> siku -> tangan): tangan menuju target, siku menekuk ke arah pole (hukum cosinus)
+function reach(arm, target, pole) {
+    const S = arm.upper.getWorldPosition(new V3());
+    const a = arm.len[0], b = arm.len[1];
+    const d = target.clone().sub(S);
+    const dist = THREE.MathUtils.clamp(d.length(), Math.abs(a - b) + 1e-3, (a + b) * 0.999);
+    d.normalize();
+    const cosA = (a * a + dist * dist - b * b) / (2 * a * dist);
+    const side = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
+    const elbow = S.clone().addScaledVector(d, a * cosA).addScaledVector(side, a * Math.sqrt(Math.max(0, 1 - cosA * cosA)));
+    aim(arm.upper, arm.fore, elbow.sub(S));
+    aim(arm.fore, arm.hand, target.clone().sub(arm.fore.getWorldPosition(new V3())));
+}
+
+// Keyframe: [[detik, nilai atau fungsi -> nilai]] (angka atau V3), spline Catmull-Rom:
+// gerak mengalir melewati key tanpa berhenti di tiap key (ease per segmen terlihat kaku seperti robot)
+const catmull = (a, b, c, d, u) => 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u);
+function keyed(t, keys) {
+    let i = 0;
+    while (i + 1 < keys.length && keys[i + 1][0] <= t) i++;
+    const val = (j) => { const k = keys[Math.max(0, Math.min(keys.length - 1, j))]; return typeof k[1] === 'function' ? k[1]() : k[1]; };
+    const B = val(i);
+    if (i + 1 >= keys.length || t <= keys[i][0]) return B;
+    const u = seg(t, keys[i][0], keys[i + 1][0]);
+    const A = val(i - 1), C = val(i + 1), D = val(i + 2);
+    if (typeof B === 'number') return catmull(A, B, C, D, u);
+    return new V3(catmull(A.x, B.x, C.x, D.x, u), catmull(A.y, B.y, C.y, D.y, u), catmull(A.z, B.z, C.z, D.z, u));
 }
 
 // Turunkan lengan dari T-pose/A-pose: lengan atas menunjuk ke bawah
@@ -361,9 +402,8 @@ const glowSprite = (scale) => {
     return s;
 };
 const eyeGlows = [glowSprite(0.09), glowSprite(0.09)]; // [Thor di pagar, Thor di Asgard]
-const handGlow = glowSprite(0.35);
-const flyGlow = glowSprite(7);
-scene.add(handGlow, flyGlow);
+const handGlow = glowSprite(0.35); // anak penanda tangan kanan Thor di pagar
+const flyGlow = glowSprite(7);      // anak penanda kepala Thor di Asgard
 // Retakan listrik kecil di sekitar tangan Thor
 const sparkMat = new THREE.LineBasicMaterial({ color: 0xdde8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
 const sparks = Array.from({ length: 4 }, () => new THREE.Line(new THREE.BufferGeometry(), sparkMat));
@@ -371,25 +411,72 @@ sparks.forEach((s) => scene.add(s));
 
 // Rest pose lengan Hela (diarahkan ulang setiap frame ke leher Thor & ke atas wajahnya)
 let helaArms = null;
+let helaSpine = [];
+let thorSpine = null;
+let thorCape = [];
+let thorArms = []; // punggung atas Thor di pagar: diangkat lalu didorong Hela (0:00-0:01)
+
+// Rambut atas kepala Thor: model aslinya memakai helm, jadi puncak kepalanya botak. Tudung rambut
+// (setengah bola pipih, tekstur helai dari canvas) ditempel ke tulang kepala -> ikut semua pose
+const hairTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#6b4a2c';
+    g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 900; i++) { // helai pendek searah meridian (dari ubun-ubun ke tepi)
+        const x = (i * 37.7) % 128, y = (i * 53.3) % 128, l = 6 + (i % 7) * 2;
+        g.strokeStyle = i % 3 ? 'rgba(40,26,14,0.55)' : 'rgba(150,110,70,0.5)';
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + (i % 5 - 2) * 0.6, y + l); g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(3, 2); // helai lebih halus
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+})();
+const HAIR = { pos: new V3(0, 1.79, 0.165), scale: new V3(0.087, 0.11, 0.112), tilt: -0.42 }; // ruang model berdiri: tengkorak ~ elipsoid ini
+function addHairCap(model) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, 2 * PI, 0, PI / 2), phong(0xffffff, 0x222222, 15, { map: hairTex }));
+    cap.position.copy(HAIR.pos);
+    cap.scale.copy(HAIR.scale);
+    cap.rotation.x = HAIR.tilt; // depan (garis rambut di dahi) lebih tinggi dari belakang
+    cap.castShadow = true;
+    model.updateMatrixWorld(true);
+    findBone(model, /Head_/).attach(cap); // model belum punya induk: ruang dunia = ruang model
+    return cap;
+}
 
 loader.load('thor.glb', (gltf) => {
     toPhong(gltf.scene, 0x777777, 60);
     [thorRail, thorField, thorAsgard].forEach((p, i) => {
         const m = SkeletonUtils.clone(gltf.scene);
+        addHairCap(m);
         if (p !== thorRail) lowerArms(m, /UpperArm/); // di pagar lengan tetap terbentang di sepanjang pagar
         prepareKneel(m, /Calf/); // dihitung di ruang model, sebelum model ditempel ke karakter
         attachModel(p, m);
         if (p === thorRail) {
-            m.rotation.x = -PI / 2;        // telentang, wajah ke atas, kepala ke arah luar pagar (-Z)
-            m.position.set(0, 0.12, 1.25); // pinggul di tepi dalam pagar, kepala sedikit menggantung keluar
-            p.updateMatrixWorld(true);
-            m.traverse((b) => {           // kaki menjuntai ke lantai teras
-                if (!b.isBone || !/Thigh/.test(b.name)) return;
-                const calf = b.children.find((c) => /Calf/.test(c.name));
-                if (calf) aim(b, calf, new V3(0, -1, 0.3));
+            // tulang yang ditekuk tiap frame (poseThorRail); simpan rest pose-nya
+            thorSpine = [/Spine_/, /Spine1/, /Spine2/, /Neck/, /Head_/].map((re) => {
+                const bone = findBone(m, re);
+                return { bone, rest: bone.quaternion.clone() };
+            });
+            // lengan terbentang di atas papan pagar (kanan Thor = -X, kiri = +X)
+            thorArms = [['R', -1], ['L', 1]].map(([s, x]) => {
+                const upper = findBone(m, new RegExp(`${s}-UpperArm`)), fore = findBone(m, new RegExp(`${s}-Forearm`)), hand = findBone(m, new RegExp(`${s}-Hand`));
+                return { upper, fore, hand, x, rest: [upper.quaternion.clone(), fore.quaternion.clone()] };
+            });
+            // jubah: 3 rantai tulang (bahu kiri, bahu kanan, tengah punggung), dijatuhkan ke luar pagar
+            thorCape = [/^Bone00[1-4]\(mirrored\)_/, /^Bone00[1-4]\(mirrored\)\(mirrored\)_/, /^Bone00[6-9]_/].map((re) => {
+                const chain = [];
+                m.traverse((b) => { if (b.isBone && re.test(b.name)) chain.push({ bone: b, child: b.children.find((c) => c.isBone), rest: b.quaternion.clone() }); });
+                return chain;
             });
         }
+        // Hierarki: efek ikut tulang karakter (karakter -> rig -> model -> tulang -> penanda -> efek)
         p.userData.marks.eye.add(eyeGlows[i === 0 ? 0 : 1]);
+        if (p === thorRail) p.userData.marks.rhand.add(handGlow, handLight);
+        if (p === thorAsgard) p.userData.marks.head.add(flyGlow, thorBoltLight);
     });
 });
 loader.load('hela.glb', (gltf) => {
@@ -397,16 +484,46 @@ loader.load('hela.glb', (gltf) => {
     lowerArms(gltf.scene, /^(Left|Right)Arm_/);
     prepareKneel(gltf.scene, /^(Left|Right)Leg_/);
     attachModel(hela, gltf.scene);
+    helaSpine = [/^Spine_/, /^Spine1_/, /^Neck_/].map((re) => { const bone = findBone(gltf.scene, re); return { bone, rest: bone.quaternion.clone() }; });
     helaArms = ['Right', 'Left'].map((side) => {
         const upper = findBone(gltf.scene, new RegExp(`^${side}Arm_`));
         const fore = findBone(gltf.scene, new RegExp(`^${side}ForeArm_`));
         const hand = findBone(gltf.scene, new RegExp(`^${side}Hand_`));
-        return { upper, fore, hand, rest: [upper.quaternion.clone(), fore.quaternion.clone()] };
+        const finger = hand.children.find((c) => c.isBone && /Middle/.test(c.name)) || hand.children.find((c) => c.isBone);
+        const P = (o) => o.getWorldPosition(new V3());
+        const len = [P(upper).distanceTo(P(fore)), P(fore).distanceTo(P(hand))];
+        return { upper, fore, hand, finger, len, rest: [upper.quaternion.clone(), fore.quaternion.clone(), hand.quaternion.clone()] };
     });
+    // Belati = anak tulang tangan kiri: digenggam searah jari, jadi ikut setiap gerak lengan & badan Hela
+    const hand = helaArms[1].hand;
+    hela.updateMatrixWorld(true);
+    const wrist = hand.getWorldPosition(new V3());
+    const fingers = hand.children.filter((c) => c.isBone);
+    const tip = fingers.reduce((a, c) => a.add(c.getWorldPosition(new V3())), new V3()).divideScalar(fingers.length || 1);
+    const along = tip.sub(wrist).normalize();
+    dagger.position.copy(wrist).addScaledVector(along, 0.07); // gagang di telapak
+    dagger.lookAt(dagger.position.clone().add(along));       // bilah (+Z) searah jari
+    scene.add(dagger);
+    hand.attach(dagger); // attach(): posisi dunia tetap, lalu jadi anak tulang
+    // jari tangan kiri menggenggam gagang: ruas jari dipendekkan jadi kepalan (tanpa animasi jari)
+    fingers.forEach((f) => f.scale.setScalar(0.35));
 });
+// Penutup mata Odin (film 0:36): pelat logam krem berbentuk oval di mata kanan, tanpa tali.
+// Anak tulang kepala (hierarki) -> ikut menoleh; transparent supaya ikut memudar bersama Odin
+function addEyepatch(model) {
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 6, 0, 2 * PI, 0, 0.6).rotateX(PI / 2),
+        phong(0xcdbd9c, 0xffffff, 110, { transparent: true }));
+    patch.position.set(-0.02, 1.722, 0.0); // mata kanan Odin (-X), permukaan mata di z ~ 0,06
+    patch.scale.set(0.055, 0.045, 0.07);
+    patch.rotation.y = -0.2; // condong mengikuti lengkung wajah ke samping
+    patch.castShadow = true;
+    model.updateMatrixWorld(true);
+    findBone(model, /^Head_/).attach(patch);
+}
 loader.load('odin.glb', (gltf) => {
     toPhong(gltf.scene, 0x222222, 10, true); // transparent: Odin memudar
     lowerArms(gltf.scene, /^(Left|Right)Arm_/);
+    addEyepatch(gltf.scene);
     attachModel(odin, gltf.scene);
 });
 
@@ -466,57 +583,97 @@ function locationAt(t) {
     return 'asgard';
 }
 
-const HELA_ON_THOR = at(BALCONY, 0.25, RAIL_TOP + 0.15, 0.45); // berlutut di atas perut Thor, sedikit ke sisi kirinya
+// Pose Thor di pagar (sudut negatif = melengkung ke belakang, ke luar pagar)
+const TP = { feetZ: 0.62, tilt: 0.45, bends: [0.7, 0.35, 0.1, 0.15, 0.1] }; // [Spine, Spine1, Spine2, Neck, Head]
+const HELA_SPOT = at(BALCONY, 0.35, 0, 0.85); // Hela berdiri di lantai teras, di depan Thor, membungkuk di atasnya
 
-// Arahkan lengan Hela: kanan mencekik leher Thor, kiri mengangkat belati ke wajahnya
+// Thor didorong ke pagar: badan bersandar ke belakang dari pergelangan kaki, punggung melengkung di atas pagar.
+// 0-1,1 dada masih terangkat (melawan), lalu ditekan rata ke pagar; setelahnya hanya napas
+function poseThorRail(t) {
+    if (!thorSpine) return;
+    const rig = thorRail.userData.rig;
+    rig.position.set(0, 0, TP.feetZ);
+    rig.rotation.x = -TP.tilt;
+    thorSpine.forEach((s) => s.bone.quaternion.copy(s.rest));
+    const lift = t < 2.6 ? 0.38 * (1 - ease(seg(t, 0, 1.1))) + 0.05 * Math.sin(t * 11) * (1 - seg(t, 1.6, 2.6)) : 0.015 * Math.sin(t * 1.7);
+    thorSpine.forEach((s, i) => bend(s.bone, X_AXIS, -TP.bends[i] + (i === 1 ? lift : 0)));
+    thorArms.forEach((a) => {
+        a.upper.quaternion.copy(a.rest[0]); a.fore.quaternion.copy(a.rest[1]);
+        aim(a.upper, a.fore, new V3(a.x, -0.3, -0.15));
+        aim(a.fore, a.hand, new V3(a.x, -0.05, -0.2 + 0.05 * Math.sin(t * 0.9 + a.x)));
+    });
+    // jubah tergantung (gravitasi): pangkal menyusur papan pagar ke luar, ujung jatuh lurus ke bawah
+    thorCape.forEach((chain) => chain.forEach((c, i) => {
+        c.bone.quaternion.copy(c.rest);
+        if (c.child) aim(c.bone, c.child, i === 0 ? new V3(0, -0.8, -1) : new V3(0, -1, -0.15 + 0.03 * Math.sin(t * 2 + i)));
+    }));
+}
+
+// Lengan Hela (IK): kanan menekan dada lalu mencekik leher Thor; kiri memegang belati.
+// 0-1,2 bergulat, 1,2-2,05 belati diangkat tinggi, 2,05-2,35 dihujamkan, lalu ditahan di atas mata Thor
 function poseHela(t) {
     if (!helaArms) return;
     const [right, left] = helaArms;
-    for (const a of helaArms) { a.upper.quaternion.copy(a.rest[0]); a.fore.quaternion.copy(a.rest[1]); }
-    const holding = t >= 2.2 && t < 100.2; // 1:40 mata Thor menyala, Hela melepas cengkeraman
-    if (holding) {
-        const throat = head(thorRail).add(new V3(0, -0.08, 0.22));
-        for (const b of [right.upper, right.fore]) aim(b, b === right.upper ? right.fore : right.hand, throat.clone().sub(b.getWorldPosition(new V3())));
-        // belati diangkat, lalu pelan-pelan turun ke mata Thor (1:32-1:41)
-        const raise = lerp(0.45, 0.15, ease(seg(t, 94, 100.2)));
-        aim(left.upper, left.fore, new V3(0, raise * 2.2, -0.5));
-        aim(left.fore, left.hand, eye(thorRail).sub(left.fore.getWorldPosition(new V3())).add(new V3(0, raise, 0)));
-    }
-    dagger.visible = holding;
-    if (dagger.visible) {
-        dagger.position.copy(mark(hela, 'lhand'));
-        dagger.lookAt(eye(thorRail));
-    }
+    for (const a of helaArms) { a.upper.quaternion.copy(a.rest[0]); a.fore.quaternion.copy(a.rest[1]); a.hand.quaternion.copy(a.rest[2]); }
+    // membungkuk di pinggang (bukan memiringkan seluruh badan, supaya kaki tetap menapak):
+    // menekan Thor -> tegak saat mengangkat belati -> menukik saat menghujam -> menahan di atas wajahnya
+    helaSpine.forEach((s) => s.bone.quaternion.copy(s.rest));
+    const fwd = t < 101.4 ? keyed(t, [[0, 0.95], [1.2, 0.85], [2.05, 0.45], [2.35, 1.2], [2.9, 1.1]]) + 0.04 * Math.sin(t * 1.3) + (t < 1.2 ? 0.06 * Math.sin(t * 9) : 0) : 0;
+    const twist = t < 1.4 ? 0.08 * Math.sin(t * 7) : 0; // gulat: badan bergoyang kiri-kanan
+    helaSpine.forEach((s, i) => {
+        if (i === 2) return bend(s.bone, X_AXIS, 0.45 * fwd); // leher menegak: wajah tetap menatap wajah Thor
+        bend(s.bone, X_AXIS, -fwd / 2); bend(s.bone, Z_AXIS, twist / 2);
+    });
+    const holding = t < 100.2; // 1:40 mata Thor menyala, Hela melepas cengkeraman
+    dagger.visible = holding; // belati sendiri tidak digerakkan: ikut tulang tangan (hierarki)
+    if (!holding) return;
+    hela.updateMatrixWorld(true);
+    const q = hela.userData.rig.getWorldQuaternion(new THREE.Quaternion());
+    const L = new V3(1, 0, 0).applyQuaternion(q), F = new V3(0, 0, 1).applyQuaternion(q), U = new V3(0, 1, 0);
+    const sh = left.upper.getWorldPosition(new V3());
+    const off = (o, l, u, f) => o.clone().addScaledVector(L, l).addScaledVector(U, u).addScaledVector(F, f);
+    const tremble = new V3(Math.sin(t * 13), Math.sin(t * 17), 0).multiplyScalar(0.008);
+
+    // tangan kanan: dada (bergulat) -> leher
+    const chest = () => head(thorRail).add(new V3(0, -0.12, 0.42));
+    const throat = () => head(thorRail).add(new V3(0, -0.08, 0.2));
+    reach(right, keyed(t, [[0, chest], [2.0, chest], [2.6, throat]]).add(tremble), L.clone().negate().addScaledVector(U, -0.4));
+
+    // tangan kiri + belati
+    const low = () => off(sh, 0.2, -0.3, 0.12);            // memegang belati dekat badan saat bergulat
+    const overhead = () => off(sh, 0.08, 0.55, -0.05);     // diangkat tinggi (antisipasi)
+    const strike = () => eye(thorRail).addScaledVector(U, 0.2); // hujaman berhenti tepat di atas mata
+    const cocked = () => off(sh, 0.2, 0.18, 0.18);         // ditahan di samping kepala Hela, siap menusuk
+    const near = () => eye(thorRail).addScaledVector(U, 0.24);
+    const target = keyed(t, [[0, low], [1.2, low], [2.05, overhead], [2.35, strike], [2.6, strike], [3.6, cocked], [94, cocked], [100.2, near]]);
+    reach(left, target.add(tremble), L.clone().addScaledVector(U, t > 1.2 && t < 2.2 ? 0.3 : -0.5));
+    // pergelangan menunduk ke mata Thor: belati (anak tulang tangan) ikut mengarah ke mata
+    if (left.finger) aim(left.hand, left.finger, eye(thorRail).sub(left.hand.getWorldPosition(new V3())));
 }
 
 function updateWorld(t, camTarget) {
     const loc = locationAt(t);
 
-    // --- Balkon: Hela menerjang Thor ke pagar, berlutut di atasnya, lalu terlempar oleh petir (1:41) ---
-    const leap = seg(t, 0, 2.2);
-    const start = at(BALCONY, 0.8, 1.4, 2.8); // 0:00 Hela sudah melayang di udara
+    // --- Balkon (film 0:00): Hela sudah di atas Thor, bergulat mendorongnya ke pagar, lalu menghujamkan belati ---
+    poseThorRail(t);
     if (t < 101.4) {
-        hela.position.copy(start).lerp(HELA_ON_THOR, ease(leap));
-        hela.position.y += Math.sin(leap * PI) * 1.2;
-    } else {
+        hela.position.copy(HELA_SPOT); // kaki tetap menapak lantai; gerak gulat lewat pinggang & punggung
+    } else { // 1:41 terpental oleh ledakan petir
         const k = seg(t, 101.4, 102.4);
-        hela.position.copy(HELA_ON_THOR).lerp(at(BALCONY, 0.4, 0, 4), ease(k));
+        hela.position.copy(HELA_SPOT).lerp(at(BALCONY, 0.4, 0, 4.5), ease(k));
         hela.position.y += Math.sin(k * PI) * 1.8;
     }
     if (hela.userData.rig) {
-        setKneel(hela, t < 101.4 ? ease(seg(t, 1.4, 2.2)) : 1 - seg(t, 101.4, 102));
-        const lean = t < 101.4 ? 0.55 * ease(seg(t, 1.8, 2.6)) + 0.04 * Math.sin(t * 1.3) : lerp(0.55, -1.2, ease(seg(t, 101.4, 102.4)));
-        hela.userData.rig.rotation.x = lean; // condong ke wajah Thor
+        setKneel(hela, 0);
+        hela.userData.rig.rotation.x = t < 101.4 ? 0 : lerp(0, -1.2, ease(seg(t, 101.4, 102.4)));
     }
     poseHela(t);
     hela.visible = thorRail.visible = loc === 'balcony';
 
     // Listrik di tangan Thor (1:37) sampai petir menyambar
     const spark = t >= 97.2 && t < SWITCH.toAsgard ? ease(seg(t, 97.2, 97.8)) : 0;
-    const handPos = mark(thorRail, 'rhand');
-    handGlow.position.copy(handPos);
+    const handPos = mark(thorRail, 'rhand'); // percikan (garis) tetap di ruang dunia
     handGlow.material.opacity = spark * (0.7 + 0.3 * Math.random());
-    handLight.position.copy(handPos);
     handLight.intensity = spark * (2 + 2 * Math.random());
     sparkMat.opacity = spark;
     if (spark > 0) sparks.forEach((s) => crackle(s, handPos, 0.18));
@@ -556,9 +713,7 @@ function updateWorld(t, camTarget) {
     const dir = flightPath.getTangent(fp);
     thorAsgard.rotation.y = flying ? Math.atan2(dir.x, dir.z) : 0;
     if (thorAsgard.userData.rig) thorAsgard.userData.rig.rotation.x = flying ? PI / 2 - 0.3 : 0; // kepala ke depan saat terbang
-    flyGlow.position.copy(head(thorAsgard));
     flyGlow.material.opacity = flying ? 0.9 : 0;
-    thorBoltLight.position.copy(head(thorAsgard));
     thorBoltLight.intensity = t >= FLIGHT[0] ? (flying ? 80 : 30) + Math.random() * 40 : 0;
 
     // Suasana lokasi

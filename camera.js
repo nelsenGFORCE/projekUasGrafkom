@@ -108,14 +108,17 @@ const at = (o, x, y, z) => o.clone().add(new V3(x, y, z));
 // Semua posisi di balkon/padang dihitung dari karakter & penanda tulang (world.js), jadi framing ikut
 // kalau Orang B memindah karakter. Pergantian shot = detik potongan di film (sinkron dengan audio asli).
 
-// --- Balkon: Thor telentang di pagar (kepala ke -Z), Hela berlutut di atasnya menghadap -Z ---
+// --- Balkon: Thor melengkung ke belakang di atas pagar (kepala menggantung ke -Z, wajah ke atas),
+// Hela berdiri di lantai teras membungkuk di atasnya, menghadap -Z ---
 const B = BALCONY;
 const helaH = () => head(hela);
 const railH = () => head(thorRail);
-// Close-up Hela di atas Thor: kamera di luar pagar (melayang di atas jurang), melihat balik ke istana
-const helaClose = (side = 0.35) => at(B, side, 1.45, -1.35);
-// Wajah Thor dari atas (kamera sedikit ke arah kakinya, jadi puncak kepala di atas layar)
-const faceFrom = (d) => railH().add(new V3(-0.55 * d, d, d * 0.3)); // dari sisi kanan Thor (Hela di sisi kirinya)
+// Close-up Hela di atas Thor: kamera di luar pagar (melayang di atas jurang) setinggi kepala Thor,
+// sedikit di bawah wajah Hela; kepala Thor di latar depan bawah (seperti film 0:06)
+const helaClose = (side = 0.35) => at(B, side, 1.05, -0.95);
+// Wajah Thor dari atas, dari arah dadanya: puncak kepala di atas layar, papan pagar di latar (film 0:16);
+// sedikit dari sisi kanannya (Hela di sisi kirinya)
+const faceFrom = (d) => railH().add(new V3(-0.2 * d, d, 0.3 * d));
 // Kilasan vision: Odin sendirian di padang, makin dekat tiap kilasan
 const odinFar = (d) => () => ({ pos: at(odin.position, 0.2, 1.45, d), target: at(odin.position, 0, 1.15, 0), fov: 35 });
 
@@ -151,7 +154,7 @@ const shots = [
     { name: 'Pitch: Hela menerjang Thor ke pagar', from: 0, to: 2.4,
         fn: () => ({ pos: at(B, -4.5, 1.9, -0.9), target: helaH().lerp(railH(), 0.5), fov: 45 }) },
     { name: 'Zoom in: Hela dari bawah', from: 2.4, to: 3.2, blend: 0.5,
-        fn: (t, p) => ({ pos: at(B, 0.5, 1.3, -1.2), target: helaH(), fov: lerp(40, 34, p) }) },
+        fn: (t, p) => ({ pos: at(B, 0.5, 1.0, -1.1), target: helaH(), fov: lerp(40, 34, p) }) },
     { name: 'Pitch: dari atas (top-down)', from: 3.2, to: 5.2, blend: 0.6,
         fn: (t, p) => ({ pos: at(B, 0.2, lerp(6.2, 5.4, p), -0.9), target: at(B, 0, 1.2, -0.1), fov: 45 }) },
     { name: 'Dolly: Hela mencekik Thor', from: 5.2, to: 9.0, blend: 0.6,
@@ -182,9 +185,9 @@ const shots = [
     { name: 'Dolly: tangan Thor memercikkan petir', from: 97.2, to: 99.2, blend: 0.4,
         fn: (t, p) => { const h = mark(thorRail, 'rhand'); return { pos: h.clone().add(new V3(lerp(0.5, 0.3, p), 0.45, -0.6)), target: h, fov: 40 }; } },
     { name: 'OTS: Hela dari balik kepala Thor', from: 99.2, to: 100.2, blend: 0.35,
-        fn: () => ({ pos: at(B, 0.3, 1.45, -1.25), target: helaH(), fov: 35 }) },
+        fn: () => ({ pos: at(B, 0.2, 1.2, -0.9), target: helaH(), fov: 35 }) },
     { name: 'Zoom in: mata kiri Thor menyala', from: 100.2, to: 101.4, blend: 0.35,
-        fn: (t, p) => ({ pos: eye(thorRail).add(new V3(-0.22, lerp(0.4, 0.3, p), 0.12)), target: eye(thorRail), fov: 35 }) },
+        fn: (t, p) => ({ pos: eye(thorRail).add(new V3(-0.06, lerp(0.38, 0.3, p), lerp(0.14, 0.1, p))), target: eye(thorRail), fov: 35 }) },
     { name: 'Shake: Hela terlempar petir', from: 101.4, to: 102.4, blend: 0.3,
         fn: (t, p) => ({ pos: at(B, 1.5, 1.4, -1.5).add(shake(1, 0.15)), target: helaH(), fov: 50, roll: Math.sin(t * 25) * 0.05 }) },
     { name: 'Pitch + roll: petir dari langit', from: 102.4, to: SWITCH.toAsgard, blend: 0.4,

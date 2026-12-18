@@ -216,7 +216,6 @@ def export(name, image_format='JPEG'):
 
 
 # =====================================================================
-SCALP_Z = 0.5  # bagian atas mesh wajah Thor (0 dagu .. 1 ubun-ubun) yang berisi rambut
 
 
 def add_eyepatch(face):
@@ -267,7 +266,9 @@ def add_bruise(face):
         c = sum((wp[v.index] for v in f.verts), Vector()) / len(f.verts)
         return (c - E).length < R and c.x > E.x - 0.005
     sel = [f for f in bm.faces if near(f)]
-    new = [g for g in bmesh.ops.duplicate(bm, geom=sel)['geom'] if isinstance(g, bmesh.types.BMFace)]
+    dup = bmesh.ops.duplicate(bm, geom=sel)
+    new = [g for g in dup['geom'] if isinstance(g, bmesh.types.BMFace)]
+    src = {nv: ov for ov, nv in dup['vert_map'].items() if ov.index < len(wp)}  # vertex baru -> vertex asli
     bm.normal_update()
     sc = face.matrix_world.to_scale().x
     for v in {v for f in new for v in f.verts}: v.co += v.normal * (0.0012 / sc)
@@ -275,8 +276,8 @@ def add_bruise(face):
     yy, xx = np.mgrid[0:64, 0:64] / 63.0 - 0.5
     r = np.sqrt(xx ** 2 + yy ** 2) / 0.5
     px = np.zeros((64, 64, 4), np.float32)
-    px[..., 0], px[..., 1], px[..., 2] = 0.10 + 0.12 * r, 0.02 + 0.03 * r, 0.03 + 0.03 * r  # hitam di tengah, ungu-merah di tepi
-    px[..., 3] = np.clip((1 - r) * 1.6, 0, 1) ** 0.8
+    px[..., 0], px[..., 1], px[..., 2] = 0.22 + 0.2 * r, 0.06 + 0.1 * r, 0.10 + 0.08 * r  # ungu-merah gelap, memudar ke tepi
+    px[..., 3] = 0.85 * np.clip(1 - r / 0.8, 0, 1) ** 0.7  # memudar ke 0 sebelum tepi tambalan: tanpa garis keras
     img.pixels = px.ravel(); img.pack()
     mat = bpy.data.materials.new('Thor_Bruise'); mat.use_nodes = True
     bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
@@ -288,11 +289,12 @@ def add_bruise(face):
     face.data.materials.append(mat)
     mi = len(face.data.materials) - 1
     uv = bm.loops.layers.uv.active
+    # UV dari posisi ter-skinning vertex asli (ruang yang sama dengan E), jadi pusat lebam tepat di mata kanan
     for f in new:
         f.material_index = mi
         for l in f.loops:
-            w = face.matrix_world @ l.vert.co
-            l[uv].uv = (0.5 + (w.y - E.y) / (2 * R), 0.5 + (w.z - E.z) / (2 * R))
+            w = wp[src[l.vert].index] if l.vert in src else E
+            l[uv].uv = tuple(min(0.99, max(0.01, 0.5 + d / (2 * R))) for d in (w.y - E.y, w.z - E.z))
     bm.to_mesh(face.data); bm.free()
     print('bruise faces', len(new))
 
@@ -315,12 +317,19 @@ def build_thor():
         fair = fair * np.array([1.0, 0.9, 0.8], np.float32)
         out[..., :3] = np.where(skin[..., None], fair, px[..., :3])
         return out
-    # Rambut di tekstur wajah warnanya mirip kulit: jangan ikut dicerahkan
+    # Rambut cokelat di tekstur wajah (hue ~27) jangan ikut dicerahkan; kulit hue < 22. Transisi lembut supaya tanpa garis.
     fimg = img_of(face.data.materials[0])
-    scalp = uv_mask(face, fimg, lambda cz, cx: cz > SCALP_Z)
     def keep_hair(px):
-        hair = scalp & (hsv(px)[0] > 23)  # rambut hue ~27, kulit < 21
-        return np.where(hair[..., None], px, lighten(px))
+        h = px.shape[0]
+        w = np.clip((24.5 - hsv(px)[0]) / 3, 0, 1)  # 1 = kulit, 0 = rambut
+        w = sum(np.roll(np.roll(w, dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9
+        out = px * (1 - w[..., None]) + lighten(px) * w[..., None]
+        # bercak hitam di pulau rambut (dulu tertutup helm) -> warna rambut; baris 0 = bawah gambar
+        top = np.zeros(w.shape, bool); top[int(h * 0.65):] = True
+        dark = top & (px[..., :3].max(-1) < 0.15)
+        hair = top & (w < 0.1) & ~dark
+        out[..., :3] = np.where(dark[..., None], np.median(px[..., :3][hair], 0), out[..., :3])
+        return out
     edit_image(fimg, keep_hair, 'fair')
     edit_image(img_of(body.data.materials[0]), lighten, 'fair')
     add_bruise(face)  # di adegan ini mata kanan Thor masih luka/lebam, belum pakai penutup mata
