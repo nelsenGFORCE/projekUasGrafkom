@@ -227,9 +227,11 @@ export function meadow(parent, noise, phong) {
     map.source = new T.Source({ ...noise.image, data });
     map.repeat.set(15, 15);
     map.needsUpdate = true;
+    // bukit landai ke +Z; ke -Z (di belakang Odin) padang rata lalu jatuh jadi tebing ke laut
     const height = (x, z) =>
-        Math.min(1, Math.max(0, (Math.abs(x) - 2) * 0.12, (Math.abs(z) - 25) * 0.07)) *
-        (0.68 * sin(0.19 * x + 0.13 * z) + 0.37 * cos(0.29 * z) + 1.1);
+        Math.min(1, Math.max(0, z < 0 ? 0 : (Math.abs(x) - 2) * 0.12, (z - 25) * 0.07)) *
+        (0.68 * sin(0.19 * x + 0.13 * z) + 0.37 * cos(0.29 * z) + 1.1) -
+        (z < -40 ? Math.min(30, (-40 - z) * 2.5) : 0);
     const g = new T.PlaneGeometry(300, 300, 128, 128).rotateX(-PI / 2);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)) - 0.035);
