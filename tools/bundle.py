@@ -4,7 +4,7 @@ Three.js tetap dari CDN (butuh internet); audio tetap dibaca dari assets/scene_a
 import base64, json, pathlib, re
 
 root = pathlib.Path(__file__).resolve().parent.parent
-mods = ['core', 'world', 'camera', 'main', 'assets/scenery']
+mods = ['core', 'world', 'camera', 'main', 'assets/scenery', 'assets/sets', 'assets/characters']
 src = {m: re.sub(r"'\./([\w/]+)\.js'", r"'\1'", (root / f'{m}.js').read_text(encoding='utf-8')) for m in mods}
 # file:// tidak bisa fetch file lokal, jadi GLB disisipkan sebagai data URI lewat DefaultLoadingManager
 src['core'] = ("import { DefaultLoadingManager } from 'three';\n"
