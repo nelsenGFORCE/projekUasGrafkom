@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { V3, lerp, seg, ease, PI, scene } from './core.js';
+import { noiseTexture, skyDome as makeSkyDome, meadow } from './assets/scenery.js'; // dari branch job-b (Orang B)
 
 // =====================================================================
 // WORLD (Orang B): lighting, set, karakter, model GLTF, petir, gerak karakter.
@@ -61,33 +62,20 @@ const moods = {
 const locOrigin = { balcony: BALCONY, field: FIELD, asgard: ASGARD };
 scene.fog = new THREE.Fog(0x000000, 10, 100);
 
-// Langit berawan badai (environment): kubah raksasa bertekstur awan dari canvas, ikut titik bidik kamera,
-// tidak terkena fog; warnanya ditint per lokasi dan memutih saat kilat
-const cloudTex = (() => {
-    const c = document.createElement('canvas');
-    c.width = 1024; c.height = 512;
-    const g = c.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#5a5f68'); grad.addColorStop(0.5, '#c8ccd2'); grad.addColorStop(1, '#8a8e96');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 1024, 512);
-    g.filter = 'blur(14px)';
-    let r = 7;
-    const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647); // acak tetap (sama tiap dibuka)
-    for (let i = 0; i < 700; i++) {
-        const y = rnd() * 300, v = 35 + rnd() * 190;
-        g.fillStyle = `rgba(${v},${v + 4},${v + 12},${0.35 + rnd() * 0.4})`;
-        g.beginPath();
-        g.ellipse(rnd() * 1024, y, 20 + rnd() * 90, 8 + rnd() * 30, 0, 0, 2 * PI);
-        g.fill();
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-})();
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(800, 48, 24), new THREE.MeshBasicMaterial({ map: cloudTex, side: THREE.BackSide, fog: false, depthWrite: false }));
-skyDome.renderOrder = -1;
+// Langit berawan badai (environment): kubah ShaderMaterial dari job-b, awan noise bergerak pelan,
+// gradasi horizon -> zenit per lokasi, memutih saat kilat; ikut titik bidik kamera, tidak terkena fog
+THREE.MathUtils.seededRandom(2077); // noise sama tiap dibuka
+const noise = noiseTexture();
+const skyDome = makeSkyDome(noise);
+skyDome.scale.setScalar(800 / 470); // radius 800 m seperti kubah lama (jurang & pegunungan tetap di dalamnya)
 scene.add(skyDome);
+// Lantai batu bertekstur noise + bump (job-b): repeat sesuai ukuran lantai
+const floorMat = (color, specular, shininess, rx, ry) => {
+    const map = noise.clone();
+    map.repeat.set(rx, ry);
+    map.needsUpdate = true;
+    return phong(color, specular, shininess, { map, bumpMap: map, bumpScale: 0.07 });
+};
 
 // Toggle demo lighting (rubrik ambient/diffuse/specular), diubah dari keyboard di main.js
 const lighting = { ambientOn: true, diffuseOn: true, specularOn: true };
@@ -173,7 +161,7 @@ const eye = (p) => mark(p, 'eye');
 const stone = phong(0x9a8f7e, 0x333333, 20);
 const darkStone = phong(0x5e564c, 0x222222, 15);
 const gold = phong(0xc9a24a, 0xffffff, 90);
-addBox(scene, new V3(40, 0.2, 16), at(BALCONY, 0, -0.1, 8.4), stone);              // lantai teras
+addBox(scene, new V3(40, 0.2, 16), at(BALCONY, 0, -0.1, 8.4), floorMat(0x9a8f7e, 0x333333, 20, 10, 4)); // lantai teras
 addBox(scene, new V3(40, 0.15, 0.5), at(BALCONY, 0, 0.075, 0), stone);             // kaki pagar
 addBox(scene, new V3(40, 0.22, 0.5), at(BALCONY, 0, RAIL_TOP - 0.11, 0), stone);   // papan atas pagar (selebar punggung Thor)
 const BAL_H = RAIL_TOP - 0.37; // baluster mengisi celah antara kaki pagar dan papan atas
@@ -232,7 +220,11 @@ addCape(thorRail);
 thorRail.position.copy(BALCONY);
 
 // --- Padang rumput: Thor berdiri lalu berbalik ke Odin di belakangnya ---
-addGround(FIELD, 500, 0x4f6b3a);
+// tanah berbukit + ~45 ribu rumpun rumput yang bergoyang tertiup angin (shader), dari job-b
+const fieldSet = new THREE.Group();
+fieldSet.position.copy(FIELD);
+scene.add(fieldSet);
+const wind = meadow(fieldSet, noise, phong);
 const thorField = makePerson(thorArmor, 1.9);
 addCape(thorField);
 thorField.position.copy(FIELD);
@@ -245,7 +237,8 @@ const ODIN_SPOT = at(FIELD, -0.38, 0, -6.5); // tepat di belakang Thor segaris k
 const A = ASGARD;
 addGround(at(A, 0, -60, 0), 4000, 0x1a2030); // lebih besar dari kubah langit (r 800) supaya tepinya tak terlihat                                   // laut/jurang jauh di bawah
 const deck = phong(0x6c7686, 0x8899bb, 60);
-addBox(scene, new V3(420, 1.2, 16), at(A, 40, -0.6, 0), deck, true);          // lantai jembatan (collider)
+const deckFloor = floorMat(0x6c7686, 0x8899bb, 60, 105, 4);
+addBox(scene, new V3(420, 1.2, 16), at(A, 40, -0.6, 0), deckFloor, true);          // lantai jembatan (collider)
 const rainbow = new THREE.Mesh(new THREE.PlaneGeometry(420, 3), new THREE.MeshBasicMaterial({ color: 0x7fd6ff, transparent: true, opacity: 0.35 }));
 rainbow.rotation.x = -PI / 2;
 rainbow.position.copy(at(A, 40, 0.02, 0));                                    // jalur cahaya pelangi (transparan)
@@ -1028,9 +1021,10 @@ function updateWorld(t, camTarget) {
         const crouch = flying ? 0 : 1 - 0.85 * ease(seg(t, 125.2, 127.8)); // film: masih setengah jongkok di 2:07,6
         const ab = thorAsgard.userData.body;
         resetBody(ab);
-        thorAsgard.userData.rig.rotation.x = flying ? PI / 2 - 0.3 : 0; // terbang: kepala ke depan
-        if (flying) thorAsgard.userData.rig.position.y = 0;
-        else landPose(thorAsgard, ab, crouch, ease(seg(t, 126.6, 127.8))); // jongkok kepalan ke lantai (2:04,4), bangkit, menatap (2:07)
+        // terbang: turun kaki dulu, badan condong ke depan, lutut setengah ditekuk; 0,9 s terakhir masuk jongkok penuh
+        const up = flying ? ease(seg(t, FLIGHT[1] - 0.9, FLIGHT[1])) : 1;
+        thorAsgard.userData.rig.rotation.x = flying ? lerp(0.6, 0, up) : 0;
+        landPose(thorAsgard, ab, flying ? lerp(0.35, 1, up) : crouch, flying ? 0 : ease(seg(t, 126.6, 127.8))); // jongkok kepalan ke lantai (2:04,4), bangkit, menatap (2:07)
     }
     flyGlow.material.opacity = flying ? 0.9 : 0;
     thorBoltLight.intensity = t >= FLIGHT[0] ? (flying ? 80 : 30 * (1 - 0.6 * seg(t, 125, 127))) + Math.random() * 40 : 0;
@@ -1092,7 +1086,12 @@ function updateWorld(t, camTarget) {
     flashLight.intensity = f * 800;
     ambient.intensity = m.amb[1] + f * 6;
     skyDome.position.copy(camTarget);
-    skyDome.material.color.set(m.sky).lerp(white, f * 0.85);
+    const su = skyDome.material.uniforms;
+    su.horizon.value.set(m.sky);
+    su.zenith.value.set(m.bg);
+    su.time.value = wind.value = t;
+    su.flash.value = f * 0.85;
+    fieldSet.visible = loc === 'field'; // rumput hanya digambar di padang
     const bg = new THREE.Color(m.bg).lerp(white, f * 0.85);
     scene.background = bg;
     scene.fog.color.copy(bg);
