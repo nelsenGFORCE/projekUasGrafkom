@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { V3, lerp, seg, ease, PI, scene } from './core.js';
 import { noiseTexture, skyDome as makeSkyDome, meadow } from './assets/scenery.js'; // dari branch job-b (Orang B)
+import { buildBalcony, buildAsgardCity, bifrostMaterial } from './assets/sets.js';
+import { buildOdin, buildHeimdall, buildKorg, berserkerFactory } from './assets/characters.js'; // karakter prosedural
 
 // =====================================================================
 // WORLD (Orang B): lighting, set, karakter, model GLTF, petir, gerak karakter.
@@ -55,10 +57,12 @@ scene.add(thorBoltLight);
 
 // Suasana tiap lokasi: background + fog (environment) + warna lampu
 const moods = {
-    balcony: { sky: 0x8e96a2, bg: 0x69717c, fog: [30, 420], amb: [0xd8dce6, 0.35], hemi: 0.45, sun: [0xfff0dd, 0.9], sunOff: new V3(-10, 25, -25), center: new V3(0, 0, 2) }, // cahaya dari arah luar: wajah Hela & Thor terang
-    field: { sky: 0xb4b9c0, bg: 0x8a8f96, fog: [25, 160], amb: [0xdde3ea, 0.55], hemi: 0.6, sun: [0xffffff, 0.6], sunOff: new V3(20, 40, 10), center: new V3(0, 0, -3) },
-    asgard: { sky: 0x737d92, bg: 0x3c4456, fog: [80, 600], amb: [0x8090c0, 0.25], hemi: 0.35, sun: [0xb0bcff, 0.7], sunOff: new V3(-60, 80, 60), center: new V3(-20, 0, 0) }, // langit badai, cahaya dingin
+    balcony: { sky: 0xb79c80, bg: 0x4c5562, fog: [60, 700], amb: [0xd8c8b4, 0.28], hemi: 0.4, sun: [0xffd6a8, 0.85], sunOff: new V3(-10, 25, -25), center: new V3(0, 0, 2) }, // senja keemasan (film 0:00); cahaya dari arah luar: wajah Hela & Thor terang
+    field: { sky: 0x9ba3aa, bg: 0x4a5058, fog: [40, 420], amb: [0xdde3ea, 0.5], hemi: 0.55, sun: [0xf2f4f6, 0.55], sunOff: new V3(20, 40, 10), center: new V3(0, 0, -3) },
+    asgard: { sky: 0x5d6982, bg: 0x262d3c, fog: [80, 600], amb: [0x8090c0, 0.25], hemi: 0.35, sun: [0xb0bcff, 0.7], sunOff: new V3(-60, 80, 60), center: new V3(-20, 0, 0) }, // langit badai, cahaya dingin
 };
+// 1:42-1:44 langit di atas balkon berubah jadi badai biru gelap penuh kilat (film)
+moods.storm = { ...moods.balcony, sky: 0x4a6c80, bg: 0x16222e, amb: [0x9db4d0, 0.3], hemi: 0.3, sun: [0xa8c4ff, 0.6] };
 const locOrigin = { balcony: BALCONY, field: FIELD, asgard: ASGARD };
 scene.fog = new THREE.Fog(0x000000, 10, 100);
 
@@ -141,10 +145,28 @@ function makePerson(color, h, headMat) {
 }
 
 function addCape(person) {
-    const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.3), phong(0x8b0000, 0x220000, 10, { side: THREE.DoubleSide }));
+    const geo = new THREE.PlaneGeometry(0.9, 1.3, 6, 12);
+    geo.userData.rest = geo.attributes.position.array.slice(); // posisi awal: dipakai untuk animasi berkibar
+    const cape = new THREE.Mesh(geo, phong(0x8b0000, 0x220000, 10, { side: THREE.DoubleSide }));
     cape.position.set(0, person.userData.h * 0.55, -0.4);
     cape.castShadow = true;
     person.add(cape);
+    person.userData.cape = cape;
+}
+// Jubah berkibar: tepi atas tetap di bahu, makin ke bawah makin terseret ke belakang (k = kekuatan angin)
+function flapCape(person, t, k) {
+    const cape = person.userData.cape;
+    if (!cape) return;
+    const pos = cape.geometry.attributes.position, rest = cape.geometry.userData.rest;
+    for (let i = 0; i < pos.count; i++) {
+        const x = rest[i * 3], y = rest[i * 3 + 1];
+        const d = (0.65 - y) / 1.3; // 0 di bahu, 1 di ujung bawah
+        const wave = Math.sin(t * 14 - d * 7 + x * 3) * 0.12 * d + Math.sin(t * 23 + x * 9) * 0.04 * d;
+        pos.setXYZ(i, x * (1 + 0.25 * d * k), y + (0.65 - y) * 0.55 * k, -(d * d) * 1.1 * k + wave * k);
+    }
+    pos.needsUpdate = true;
+    cape.geometry.computeVertexNormals();
+    cape.rotation.x = -0.5 * k; // terangkat ke belakang oleh angin
 }
 
 // Titik penanda di tubuh (dipasang di tulang model saat dimuat, jadi ikut pose apa pun:
@@ -161,46 +183,10 @@ const eye = (p) => mark(p, 'eye');
 const stone = phong(0x9a8f7e, 0x333333, 20);
 const darkStone = phong(0x5e564c, 0x222222, 15);
 const gold = phong(0xc9a24a, 0xffffff, 90);
-addBox(scene, new V3(40, 0.2, 16), at(BALCONY, 0, -0.1, 8.4), floorMat(0x9a8f7e, 0x333333, 20, 10, 4)); // lantai teras
-addBox(scene, new V3(40, 0.15, 0.5), at(BALCONY, 0, 0.075, 0), stone);             // kaki pagar
-addBox(scene, new V3(40, 0.22, 0.5), at(BALCONY, 0, RAIL_TOP - 0.11, 0), stone);   // papan atas pagar (selebar punggung Thor)
-const BAL_H = RAIL_TOP - 0.37; // baluster mengisi celah antara kaki pagar dan papan atas
-const baluster = new THREE.CylinderGeometry(0.07, 0.09, BAL_H, 8);
-for (let x = -19.8; x <= 19.8; x += 0.35) {
-    const b = new THREE.Mesh(baluster, stone);
-    b.position.copy(at(BALCONY, x, 0.15 + BAL_H / 2, 0));
-    b.castShadow = b.receiveShadow = true;
-    scene.add(b);
-}
-for (const x of [-18, -14, -10, -6, -2.4, 2.4, 6, 10, 14, 18]) addBox(scene, new V3(0.8, RAIL_TOP + 0.24, 0.65), at(BALCONY, x, (RAIL_TOP + 0.24) / 2, 0), stone); // tiang pagar
-addBox(scene, new V3(40, 22, 1.5), at(BALCONY, 0, 11, 9), darkStone);             // dinding istana
-for (const x of [-12, -7, -3.2, 3.2, 7, 12]) addBox(scene, new V3(1.4, 14, 1.4), at(BALCONY, x, 7, 7.8), stone); // pilar
-addBox(scene, new V3(8, 1.2, 1.6), at(BALCONY, 0, 9.6, 7.9), gold);               // ambang pintu
-addBox(scene, new V3(40, 0.4, 0.3), at(BALCONY, 0, 14.2, 8.2), gold);             // list emas
-const curtain = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 9), phong(0x7a0a0a, 0x110000, 5, { side: THREE.DoubleSide }));
-curtain.position.copy(at(BALCONY, 0, 4.5, 8.2));
-curtain.rotation.y = PI;
-curtain.receiveShadow = true;
-scene.add(curtain);
-// Menara istana di luar pagar (terlihat di 0:00) dan jurang + pegunungan bersalju di kejauhan
-for (const [x, z, r, hgt] of [[16, -14, 2.6, 70], [23, -7, 2, 60]]) {
-    const tw = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.15, hgt, 16), gold);
-    tw.position.copy(at(BALCONY, x, -hgt / 2 + 18, z));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 1.2, r * 2.2, 16), gold);
-    cap.position.copy(at(BALCONY, x, 18 + r * 1.1, z));
-    scene.add(tw, cap);
-}
-addGround(at(BALCONY, 0, -60, -300), 1000, 0x3c4038);
-const rock = phong(0x4a4d55, 0x111111, 5), snow = phong(0xe8ecf2, 0x222222, 10);
-for (let i = 0; i < 16; i++) {
-    const r = 35 + 25 * Math.abs(Math.sin(i * 7.3)), hgt = 60 + 50 * Math.abs(Math.sin(i * 3.1));
-    const pos = at(BALCONY, -260 + i * 34 + 10 * Math.sin(i), -60 + hgt / 2, -210 - 70 * Math.abs(Math.sin(i * 1.7)));
-    const m = new THREE.Mesh(new THREE.ConeGeometry(r, hgt, 7), rock);
-    m.position.copy(pos);
-    const s = new THREE.Mesh(new THREE.ConeGeometry(r * 0.32, hgt * 0.32, 7), snow);
-    s.position.copy(pos).add(new V3(0, hgt * 0.34 + 0.5, 0));
-    scene.add(m, s);
-}
+// Set balkon prosedural (assets/sets.js): pagar filigri emas, fasad relief, kolom beralur, tirai merah,
+// sirip miring, menara di luar pagar, pegunungan bersalju. Disembunyikan di luar lokasi balkon.
+const balconySet = buildBalcony(BALCONY, phong, RAIL_TOP);
+scene.add(balconySet);
 
 // Hela: helm hitam mengkilap (demo specular)
 const hela = makePerson(phong(0x0f2a1a, 0x88ffaa, 80), 1.8, phong(0x111111, 0xffffff, 120));
@@ -225,6 +211,29 @@ const fieldSet = new THREE.Group();
 fieldSet.position.copy(FIELD);
 scene.add(fieldSet);
 const wind = meadow(fieldSet, noise, phong);
+{
+    // laut kelabu di bawah tebing (di belakang Odin, arah -Z), menyatu dengan kabut di cakrawala
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-PI / 2), phong(0x3e4a55, 0x8899aa, 30));
+    sea.position.set(0, -18, -1400);
+    fieldSet.add(sea);
+    // batu-batu besar berserakan di rumput kiri-kanan Odin
+    const rockMat = phong(0x6d6a63, 0x111111, 6, { flatShading: true });
+    const rr = (k) => { const x = Math.sin(k * 127.1) * 43758.5453; return x - Math.floor(x); };
+    for (let i = 0; i < 26; i++) {
+        const side = i % 2 ? 1 : -1;
+        const g = new THREE.IcosahedronGeometry(1, 1);
+        const pp = g.attributes.position;
+        for (let j = 0; j < pp.count; j++) pp.setXYZ(j, pp.getX(j) * (1 + 0.25 * rr(i * 31 + j)), pp.getY(j) * (0.9 + 0.2 * rr(j * 7 + i)), pp.getZ(j) * (1 + 0.25 * rr(i + j * 13)));
+        g.computeVertexNormals();
+        const s = 0.25 + rr(i * 3.1) * (i < 8 ? 1.3 : 0.6);
+        const rock = new THREE.Mesh(g, rockMat);
+        rock.scale.set(s * 1.4, s * 0.55, s);
+        rock.rotation.y = rr(i * 9.7) * 6;
+        rock.position.set(side * (3.5 + rr(i * 5.3) * 14), 0.05, -9 - rr(i * 2.2) * 15);
+        rock.castShadow = rock.receiveShadow = true;
+        fieldSet.add(rock);
+    }
+}
 const thorField = makePerson(thorArmor, 1.9);
 addCape(thorField);
 thorField.position.copy(FIELD);
@@ -237,7 +246,7 @@ const ODIN_SPOT = at(FIELD, -0.38, 0, -6.5); // tepat di belakang Thor segaris k
 const A = ASGARD;
 addGround(at(A, 0, -60, 0), 4000, 0x1a2030); // lebih besar dari kubah langit (r 800) supaya tepinya tak terlihat                                   // laut/jurang jauh di bawah
 const deck = phong(0x6c7686, 0x8899bb, 60);
-const deckFloor = floorMat(0x6c7686, 0x8899bb, 60, 105, 4);
+const deckFloor = bifrostMaterial(phong); // kaca gelap bergurat cahaya pelangi (film 2:04)
 addBox(scene, new V3(420, 1.2, 16), at(A, 40, -0.6, 0), deckFloor, true);          // lantai jembatan (collider)
 const rainbow = new THREE.Mesh(new THREE.PlaneGeometry(420, 3), new THREE.MeshBasicMaterial({ color: 0x7fd6ff, transparent: true, opacity: 0.35 }));
 rainbow.rotation.x = -PI / 2;
@@ -270,26 +279,11 @@ for (const z of [-8.02, 8.02]) {
 }
 // Daratan kota + menara emas (tampak atas 1:51) dan gerbang emas di ujung jembatan (latar close-up 2:06)
 addBox(scene, new V3(160, 4, 160), at(A, -150, -2, 0), darkStone, true);
-for (let i = 0; i < 60; i++) {
-    const ang = i * 2.4, r = 14 + (i % 12) * 5.5, hgt = 12 + ((i * 37) % 50);
-    const pos = at(A, -150 + Math.cos(ang) * r, 0, Math.sin(ang) * r);
-    const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.2 + (i % 3), 1.6 + (i % 3), hgt, 10), gold);
-    tw.position.copy(pos).add(new V3(0, hgt / 2, 0));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.6 + (i % 3), 6, 10), gold);
-    cap.position.copy(pos).add(new V3(0, hgt + 3, 0));
-    tw.castShadow = cap.castShadow = true;
-    scene.add(tw, cap);
-}
-const palace = new THREE.Mesh(new THREE.CylinderGeometry(6, 14, 110, 16), gold); // menara istana utama
-palace.position.copy(at(A, -150, 55, 0));
-scene.add(palace);
-for (const z of [-9, 9]) addBox(scene, new V3(3, 26, 3), at(A, -62, 13, z), gold); // pilar gerbang
-for (const [r, y] of [[9, 26], [6.5, 24]]) {
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(r, 0.7, 8, 32, PI), gold); // lengkung gerbang
-    arch.position.copy(at(A, -62, y - 9 + (9 - r), 0));
-    arch.rotation.y = PI / 2;
-    scene.add(arch);
-}
+// Kota, gugus menara istana, gerbang sabit emas, tiang pengapit jembatan (assets/sets.js)
+const asgardSet = new THREE.Group();
+asgardSet.position.copy(A);
+scene.add(asgardSet);
+buildAsgardCity(asgardSet, phong);
 // Pasukan monster Hela (berserker berzirah, helm bertanduk, tombak): satu gerombolan rapat yang menyerbu
 // ke satu arah (-X, ke gerbang). Thor menukik ke barisan depan mereka (film 1:58-2:04, tampak samping).
 const HORDE_C = at(A, -42, 0, 0); // titik pendaratan Thor
@@ -297,46 +291,12 @@ const HORDE_RUN = 117.8;          // mulai berlari menyerbu
 // x barisan depan gerombolan: berbaris pelan, lalu lari ~5 m/s sampai melewati titik pendaratan
 const hordeFront = (t) => t < HORDE_RUN ? lerp(5, -28, seg(t, SWITCH.toAsgard, HORDE_RUN)) : lerp(-28, -43, seg(t, HORDE_RUN, 124.2)); // slow-mo; barisan depan berhenti tepat di bawah Thor (x -42), tidak ada monster di belakangnya
 const armor = [phong(0x262b36, 0x8894aa, 50), phong(0x1e2129, 0x8894aa, 50), phong(0x30333a, 0x8894aa, 50)];
-const mGeo = {
-    torso: new THREE.CapsuleGeometry(0.24, 0.5, 4, 8),
-    head: new THREE.SphereGeometry(0.16, 10, 8),
-    horn: new THREE.ConeGeometry(0.05, 0.4, 5),
-    arm: new THREE.CapsuleGeometry(0.07, 0.5, 3, 6),
-    leg: new THREE.CapsuleGeometry(0.09, 0.6, 3, 6),
-    spear: new THREE.CylinderGeometry(0.025, 0.025, 3.2, 5),
-};
 const horde = [];
 let zr = 11;
 const zrnd = () => ((zr = (zr * 16807) % 2147483647) / 2147483647); // acak tetap
+const makeBerserker = berserkerFactory(phong); // zirah, helm bertanduk, mata hijau (assets/characters.js)
 for (let i = 0; i < 170; i++) {
-    const mat = armor[i % 3];
-    const g = new THREE.Group();
-    const torso = new THREE.Mesh(mGeo.torso, mat);
-    torso.position.y = 1.15;
-    torso.castShadow = true;
-    const head = new THREE.Mesh(mGeo.head, mat);
-    head.position.set(0, 1.68, 0.05);
-    g.add(torso, head);
-    const legs = [];
-    for (const sx of [-1, 1]) {
-        const horn = new THREE.Mesh(mGeo.horn, mat);
-        horn.position.set(sx * 0.14, 1.85, -0.02);
-        horn.rotation.z = -sx * 0.5;
-        const arm = new THREE.Mesh(mGeo.arm, mat);
-        arm.position.set(sx * 0.3, 1.2, 0.2);
-        arm.rotation.x = 1.1; // tangan ke depan memegang tombak
-        const hip = new THREE.Group(); // pivot pinggul untuk ayunan kaki
-        hip.position.set(sx * 0.13, 0.85, 0);
-        const leg = new THREE.Mesh(mGeo.leg, mat);
-        leg.position.y = -0.42;
-        hip.add(leg);
-        legs.push(hip);
-        g.add(horn, arm, hip);
-    }
-    const spear = new THREE.Mesh(mGeo.spear, mat);
-    spear.position.set(0.3, 1.5, 0.5);
-    spear.rotation.x = 0.75 + zrnd() * 0.3; // tombak condong ke depan-atas
-    g.add(spear);
+    const { group: g, legs } = makeBerserker(i % 10 < 3 ? 1 : 0, armor[i % 3]); // 30% pedang + perisai, sisanya tombak
     // makin rapat & ramai di barisan depan (base.x kecil), ekor gerombolan memanjang ke belakang (+X)
     const base = new V3(Math.pow(zrnd(), 1.7) * 32, 0, (zrnd() * 2 - 1) * 6.6);
     g.scale.setScalar(0.92 + zrnd() * 0.22);
@@ -364,17 +324,12 @@ loki.position.copy(at(A, -58, 0, -4)); // dekat gerbang, di luar frame wide shot
 loki.rotation.y = 0.5; // menghadap kamera close-up, sedikit ke arah datangnya Thor
 // Korg (film 1:48): manusia batu besar, menengadah ke langit
 const rockMat = phong(0x6d7178, 0x222222, 8, { flatShading: true });
-const korg = makePerson(rockMat, 2.5, rockMat);
-for (let i = 0; i < 14; i++) {
-    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12 + (i % 4) * 0.05), rockMat);
-    const a2 = i * 2.1;
-    r.position.set(Math.cos(a2) * 0.33, 1.05 + (i % 7) * 0.2, Math.sin(a2) * 0.3);
-    r.castShadow = true;
-    korg.add(r);
-}
-korg.children[1].scale.set(1.3, 1.15, 1.2); // kepala batu
+const korg = makePerson(rockMat, 2.6, rockMat); // diganti model batu prosedural setelah fungsi rig siap (lihat bawah)
 korg.position.copy(at(A, -27, 0, -5.5)); // di tepi gerombolan, tidak menghalangi crane
 korg.rotation.y = 0.2;
+// Heimdall (film 1:46): bertarung dengan pedang Hofund di barisan depan pasukan Hela
+const heimdall = makePerson(phong(0x4a3324), 1.92);
+heimdall.rotation.y = PI / 2; // menghadap +X, ke arah pasukan yang datang
 
 const thorAsgard = makePerson(thorArmor, 1.9);
 addCape(thorAsgard);
@@ -386,7 +341,7 @@ const flightPath = new THREE.CatmullRomCurve3([at(A, -130, 70, 4), at(A, -90, 40
 const FLIGHT = [115.6, 124.2];
 // Jejak petir di belakang Thor (tube transparan additive, dibentuk ulang tiap frame dengan getaran acak)
 const trailMat = new THREE.MeshBasicMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-const trails = Array.from({ length: 3 }, () => new THREE.Mesh(new THREE.BufferGeometry(), trailMat)); // 3 untai petir
+const trails = Array.from({ length: 5 }, () => new THREE.Mesh(new THREE.BufferGeometry(), trailMat)); // 1 inti + 4 cabang petir
 trails.forEach((tr) => scene.add(tr));
 // Gelombang kejut pendaratan (cincin transparan melebar) + retakan listrik di lantai
 const shock = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.2, 48), new THREE.MeshBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -622,6 +577,27 @@ function idlePose(person, b, t, talk = 0) {
     bend(b.head, U, 0.07 * Math.sin(t * 0.45) + talk * 0.04 * Math.sin(t * 2.7));
 }
 // Pendaratan superhero: jongkok kaki lebar, kepalan kanan menghantam lantai, kepala menunduk. c 0..1
+// Terbang di dalam petir (film 1:58-2:04): badan condong menukik, kepalan kanan memimpin ke depan-bawah,
+// lengan kiri terseret ke belakang, lutut kiri ditekuk ke dada, kaki kanan terseret lurus; semua bergetar diterpa angin
+function flyPose(person, b, t) {
+    person.updateMatrixWorld(true);
+    const q = person.userData.rig.getWorldQuaternion(new THREE.Quaternion());
+    const L = new V3(1, 0, 0).applyQuaternion(q), F = new V3(0, 0, 1).applyQuaternion(q), U = new V3(0, 1, 0).applyQuaternion(q);
+    const D = U.clone().negate(), B = F.clone().negate();
+    const j = (f, a) => Math.sin(t * f) * a; // getaran angin
+    const [left, right] = b.arms, [ll, rl] = b.legs;
+    bend(b.spine, L, -0.15 + j(5.1, 0.05)); // dada membusung menahan angin
+    bend(b.neck, L, -0.35 + j(4.3, 0.04)); // kepala menatap ke depan (arah tukikan)
+    aim(right.upper, right.fore, dirOf([F, 1], [D, 0.35], [L, -0.15 + j(6.2, 0.06)]));
+    aim(right.fore, right.hand, dirOf([F, 1], [D, 0.2], [U, j(7.3, 0.08)]));
+    aim(left.upper, left.fore, dirOf([B, 0.8], [D, 0.7], [L, 0.45 + j(5.7, 0.1)]));
+    aim(left.fore, left.hand, dirOf([B, 1], [D, 0.4], [L, 0.2 + j(8.1, 0.1)]));
+    aim(ll.upper, ll.fore, dirOf([F, 0.75], [D, 0.65], [L, 0.12]));          // lutut kiri naik
+    aim(ll.fore, ll.hand, dirOf([D, 1], [B, 0.55 + j(9.1, 0.12)]));
+    aim(rl.upper, rl.fore, dirOf([D, 1], [B, 0.45 + j(6.6, 0.08)], [L, -0.1])); // kaki kanan terseret
+    aim(rl.fore, rl.hand, dirOf([D, 1], [B, 0.75 + j(7.9, 0.15)]));
+}
+
 function landPose(person, b, c, look) {
     const { L, F, U } = bodyAxes(person);
     const D = U.clone().negate();
@@ -774,26 +750,14 @@ loader.load('hela.glb', (gltf) => {
     // jari tangan kiri menggenggam gagang: ruas jari dipendekkan jadi kepalan (tanpa animasi jari)
     fingers.forEach((f) => f.scale.setScalar(0.35));
 });
-// Penutup mata Odin (film 0:36): pelat logam krem berbentuk oval di mata kanan, tanpa tali.
-// Anak tulang kepala (hierarki) -> ikut menoleh; transparent supaya ikut memudar bersama Odin
-function addEyepatch(model) {
-    const patch = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 6, 0, 2 * PI, 0, 0.6).rotateX(PI / 2),
-        phong(0xcdbd9c, 0xffffff, 110, { transparent: true }));
-    patch.position.set(-0.02, 1.722, 0.0); // mata kanan Odin (-X), permukaan mata di z ~ 0,06
-    patch.scale.set(0.055, 0.045, 0.07);
-    patch.rotation.y = -0.2; // condong mengikuti lengkung wajah ke samping
-    patch.castShadow = true;
-    model.updateMatrixWorld(true);
-    findBone(model, /^Head_/).attach(patch);
+// Odin, Korg, Heimdall: model prosedural (assets/characters.js) dengan kerangka THREE.Bone bernama ala Mixamo
+const PROC_RE = { thigh: [/^LeftUpLeg_/, /^RightUpLeg_/], calf: [/^LeftLeg_/, /^RightLeg_/], foot: [/^LeftFoot_/, /^RightFoot_/],
+    arm: [/^LeftArm_/, /^RightArm_/], fore: [/^LeftForeArm_/, /^RightForeArm_/], hand: [/^LeftHand_/, /^RightHand_/], spine: /^Spine1_/, neck: /^Neck_/, head: /^Head_/ };
+for (const [person, build] of [[odin, buildOdin], [korg, buildKorg], [heimdall, buildHeimdall]]) {
+    const m = build(phong);
+    person.userData.body = makeBody(m, PROC_RE);
+    attachModel(person, m);
 }
-loader.load('odin.glb', (gltf) => {
-    toPhong(gltf.scene, 0x222222, 10, true); // transparent: Odin memudar
-    lowerArms(gltf.scene, /^(Left|Right)Arm_/);
-    addEyepatch(gltf.scene);
-    odin.userData.body = makeBody(gltf.scene, { thigh: [/^LeftUpLeg_/, /^RightUpLeg_/], calf: [/^LeftLeg_/, /^RightLeg_/], foot: [/^LeftFoot_/, /^RightFoot_/],
-        arm: [/^LeftArm_/, /^RightArm_/], fore: [/^LeftForeArm_/, /^RightForeArm_/], hand: [/^LeftHand_/, /^RightHand_/], spine: /^Spine1_/, neck: /^Neck_/, head: /^Head_/ });
-    attachModel(odin, gltf.scene);
-});
 loader.load('loki.glb', (gltf) => {
     toPhong(gltf.scene, 0x667766, 60); // mantel kulit hijau-hitam sedikit mengkilap
     lowerArms(gltf.scene, /[LR][ _]UpperArm_/); // rig Biped (3ds Max)
@@ -806,8 +770,8 @@ loader.load('loki.glb', (gltf) => {
 // =====================================================================
 const flashPeaks = [
     ...VISIONS.flat().map((t) => [t, 0.15]),
-    [SWITCH.toField, 0.35], [SWITCH.toBalcony, 0.35], [102.2, 0.35], [103.4, 0.35], [104.0, 0.35], [SWITCH.toAsgard, 0.35],
-    [107.8, 0.35], [108.8, 0.35], [109.6, 0.35], [110.8, 0.35], [113.4, 0.35], [117.8, 0.35], [124.2, 0.35], // tiap pindah shot jauh = kilat; 124,2 Thor mendarat
+    [SWITCH.toField, 0.35], [SWITCH.toBalcony, 0.35], [102.2, 0.35], [102.75, 0.3, 0.1], [103.4, 0.35], [104.0, 0.35], [SWITCH.toAsgard, 0.35],
+    [107.8, 0.35], [108.8, 0.35], [109.6, 0.35], [109.15, 0.75], [110.0, 0.6], [110.8, 0.35], [113.4, 0.35], [117.8, 0.35], [124.2, 0.35], // tiap pindah shot jauh = kilat; 124,2 Thor mendarat
 ];
 const boltMat = new THREE.MeshBasicMaterial({ color: 0xe6eeff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 const bolt = new THREE.Mesh(new THREE.BufferGeometry(), boltMat);
@@ -816,8 +780,8 @@ let boltPeak = -1;
 
 function flashAmount(t) {
     let f = 0, idx = -1;
-    flashPeaks.forEach(([p, w], i) => {
-        const v = Math.max(0, 1 - Math.abs(t - p) / w);
+    flashPeaks.forEach(([p, w, s = 1], i) => { // s: kekuatan (kilat di langit tanpa white-out penuh)
+        const v = Math.max(0, 1 - Math.abs(t - p) / w) * s;
         if (v > f) { f = v; idx = i; }
     });
     return { f, idx };
@@ -982,7 +946,7 @@ function updateWorld(t, camTarget) {
     const walk = ease(seg(t, 71.2, 87));
     odin.position.copy(ODIN_SPOT).add(new V3(0, 0, -14 * walk));
     const lookBack = seg(t, 79.4, 80.4) * (1 - seg(t, 85, 86));
-    odin.rotation.y = PI * ease(seg(t, 70.2, 71.2)) - 0.8 * ease(lookBack); // berbalik pergi, lalu menoleh ke Thor
+    odin.rotation.y = PI * ease(seg(t, 70.2, 71.2)) - 1.5 * ease(lookBack); // film 1:20: badan berputar, wajah 3/4 ke arah Thor // berbalik pergi, lalu menoleh ke Thor
     // langkah kaki sederhana: paha diayun bergantian sebanding jarak tempuh (tanpa file animasi)
     const ob = odin.userData.body;
     if (ob) {
@@ -1023,8 +987,15 @@ function updateWorld(t, camTarget) {
         resetBody(ab);
         // terbang: turun kaki dulu, badan condong ke depan, lutut setengah ditekuk; 0,9 s terakhir masuk jongkok penuh
         const up = flying ? ease(seg(t, FLIGHT[1] - 0.9, FLIGHT[1])) : 1;
-        thorAsgard.userData.rig.rotation.x = flying ? lerp(0.6, 0, up) : 0;
+        const rig = thorAsgard.userData.rig;
+        // badan miring mengikuti tukikan + bergoyang diterpa angin (tidak kaku)
+        rig.rotation.x = flying ? lerp(0.95 + Math.sin(t * 3.1) * 0.06, 0, up) : 0;
+        rig.rotation.z = flying ? (1 - up) * (Math.sin(t * 2.3) * 0.14 + Math.sin(t * 7.7) * 0.03) : 0;
+        let flyQ = null;
+        if (flying && up < 1) { flyPose(thorAsgard, ab, t); flyQ = ab.all.map((o) => o.quaternion.clone()); resetBody(ab); }
         landPose(thorAsgard, ab, flying ? lerp(0.35, 1, up) : crouch, flying ? 0 : ease(seg(t, 126.6, 127.8))); // jongkok kepalan ke lantai (2:04,4), bangkit, menatap (2:07)
+        if (flyQ) ab.all.forEach((o, i) => o.quaternion.slerp(flyQ[i], 1 - up)); // transisi halus ke kuda-kuda mendarat
+        flapCape(thorAsgard, t, flying ? 1 - 0.7 * up : 0);
     }
     flyGlow.material.opacity = flying ? 0.9 : 0;
     thorBoltLight.intensity = t >= FLIGHT[0] ? (flying ? 80 : 30 * (1 - 0.6 * seg(t, 125, 127))) + Math.random() * 40 : 0;
@@ -1034,13 +1005,16 @@ function updateWorld(t, camTarget) {
     if (trailOp > 0) {
         trails.forEach((tr, k) => {
             const pts = [];
-            for (let i = 0; i <= 24; i++) {
-                const p = flightPath.getPointAt(Math.max(0, fp - 0.3 + 0.3 * i / 24));
-                if (i < 24) p.add(new V3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(3.5 * (1 - i / 24) + 0.4));
+            const n = 36;
+            for (let i = 0; i <= n; i++) {
+                const p = flightPath.getPointAt(Math.max(0, fp - 0.3 + 0.3 * i / n));
+                const amp = k ? 2.6 * (1 - i / n) + 0.5 : 0.35 * (1 - i / n) + 0.08; // inti hampir lurus, cabang zig-zag
+                if (i < n) p.add(new V3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(amp));
                 pts.push(p);
             }
             tr.geometry.dispose();
-            tr.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, k ? 0.25 : 0.6, 5, false);
+            const c = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0); // tension 0: patahan tajam seperti petir
+            tr.geometry = new THREE.TubeGeometry(c, n * 2, k ? 0.05 : 0.16, 4, false);
         });
     }
     // Gerombolan monster: berbaris lalu lari menyerbu ke -X; saat Thor mendarat, yang dekat terlempar menjauhi titik petir
@@ -1060,6 +1034,37 @@ function updateWorld(t, camTarget) {
         legs[0].rotation.x = swing;
         legs[1].rotation.x = -swing;
     }
+    // Korg menengadah ke langit badai (1:48); Heimdall mengayunkan pedang di depan barisan pasukan (1:46)
+    const kb = korg.userData.body;
+    if (kb) {
+        resetBody(kb);
+        idlePose(korg, kb, t);
+        const { L } = bodyAxes(korg);
+        bend(kb.neck, L, -0.5 * ease(seg(t, 107.8, 108.6)));
+        kb.arms.forEach((a) => bend(a.upper, bodyAxes(korg).F, 0.25 * a.side));
+    }
+    heimdall.visible = t >= 106.2 && t < 107.8; // hanya di potongan 1:46
+    heimdall.position.set(A.x + hordeFront(t) - 3.2, 0, A.z + 1.0); // kamera di depannya harus tetap di luar gerombolan
+    const hb = heimdall.userData.body;
+    if (hb) {
+        resetBody(hb);
+        const { L, F, U } = bodyAxes(heimdall);
+        const D = U.clone().negate();
+        const sw = 0.5 + 0.5 * Math.sin(t * 5.2);                        // 0 = pedang terangkat ke belakang, 1 = tebasan ke depan
+        hb.legs.forEach((l, i) => { // kuda-kuda lebar: kaki kiri maju, kanan di belakang
+            const k = i === 0 ? 1 : -1;
+            aim(l.upper, l.fore, dirOf([D, 1], [F, 0.35 * k], [L, 0.18 * l.side]));
+            aim(l.fore, l.hand, dirOf([D, 1], [F, 0.05 * k - 0.1]));
+        });
+        plant(heimdall, hb);
+        bend(hb.spine, U, lerp(0.45, -0.35, ease(sw)));                  // badan memutar mengikuti tebasan
+        bend(hb.spine, L, 0.12);
+        const [left, right] = hb.arms;
+        aim(right.upper, right.fore, dirOf([U, lerp(0.9, -0.2, sw)], [F, lerp(-0.2, 0.9, sw)], [L, -0.5]));
+        aim(right.fore, right.hand, dirOf([U, lerp(1.0, -0.5, sw)], [F, lerp(-0.5, 0.8, sw)], [L, lerp(-0.2, 0.4, sw)]));
+        aim(left.upper, left.fore, dirOf([D, 0.6], [F, 0.5], [L, 0.5]));
+        aim(left.fore, left.hand, dirOf([F, 1], [L, 0.3]));
+    }
     // gelombang kejut + retakan listrik di lantai jembatan saat mendarat
     const land = t >= FLIGHT[1] ? seg(t, FLIGHT[1], FLIGHT[1] + 1.2) : 0;
     shock.scale.setScalar(1 + land * 16);
@@ -1069,7 +1074,7 @@ function updateWorld(t, camTarget) {
     if (gs > 0) groundSparks.forEach((sp) => crackle(sp, LANDING.clone().add(new V3(0, 0.1, 0)), 1.2));
 
     // Suasana lokasi
-    const m = moods[loc];
+    const m = loc === 'balcony' && t >= 102.2 ? moods.storm : moods[loc];
     const o = locOrigin[loc];
     sun.position.copy(o).add(m.sunOff);
     sun.target.position.copy(o).add(m.center);
@@ -1081,7 +1086,7 @@ function updateWorld(t, camTarget) {
     // Kilat petir: white-out + point light + bolt (bolt tidak dipakai di kilasan vision)
     const { f, idx } = flashAmount(t);
     if (idx !== boltPeak && f > 0) { boltPeak = idx; regenBolt(camTarget); }
-    boltMat.opacity = idx >= 0 && flashPeaks[idx][1] > 0.2 ? f : 0;
+    boltMat.opacity = idx >= 0 && flashPeaks[idx][1] > 0.2 ? Math.min(1, f / (flashPeaks[idx][2] ?? 1)) : 0; // bolt tetap terang walau white-out lemah
     flashLight.position.copy(camTarget).add(new V3(0, 25, 0));
     flashLight.intensity = f * 800;
     ambient.intensity = m.amb[1] + f * 6;
@@ -1092,6 +1097,7 @@ function updateWorld(t, camTarget) {
     su.time.value = wind.value = t;
     su.flash.value = f * 0.85;
     fieldSet.visible = loc === 'field'; // rumput hanya digambar di padang
+    balconySet.visible = loc === 'balcony';
     const bg = new THREE.Color(m.bg).lerp(white, f * 0.85);
     scene.background = bg;
     scene.fog.color.copy(bg);
@@ -1112,7 +1118,7 @@ export {
     BALCONY, FIELD, ASGARD, RAIL_TOP, // posisi lokasi, tinggi atas pagar
     SWITCH, VISIONS, END,            // detik pindah lokasi, kilasan Odin, durasi cutscene
     flashPeaks, locationAt,          // jadwal kilat petir [detik, lebar], lokasi pada detik t
-    hela, thorRail, thorField, odin, loki, korg, thorAsgard, // karakter (Group, userData.h = tinggi, userData.drop = turun saat berlutut)
+    hela, thorRail, thorField, odin, loki, korg, heimdall, thorAsgard, // karakter (Group, userData.h = tinggi, userData.drop = turun saat berlutut)
     head, eye, mark,                 // titik kepala / mata kiri / penanda tulang ('rhand', 'lhand') di dunia
     colliders,                       // Box3 yang ditabrak kamera
     // dipakai main.js

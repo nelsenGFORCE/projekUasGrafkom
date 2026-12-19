@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { V3, lerp, seg, ease, PI, scene, camera } from './core.js';
-import { BALCONY, FIELD, ASGARD, SWITCH, END, colliders, head, eye, mark, hela, thorRail, thorField, odin, loki, korg, thorAsgard } from './world.js';
+import { BALCONY, FIELD, ASGARD, SWITCH, END, colliders, head, eye, mark, hela, thorRail, thorField, odin, loki, korg, heimdall, thorAsgard } from './world.js';
 
 // =====================================================================
 // CAMERA (Orang A): collision kamera + timeline shot (pengganti semua hard cut)
@@ -115,10 +115,10 @@ const helaH = () => head(hela);
 const railH = () => head(thorRail);
 // Close-up Hela di atas Thor: kamera di luar pagar (melayang di atas jurang) setinggi kepala Thor,
 // sedikit di bawah wajah Hela; kepala Thor di latar depan bawah (seperti film 0:06)
-const helaClose = (side = 0.35) => at(B, side, 1.05, -0.95);
+const helaClose = (side = 0.35) => helaH().add(new V3(side * 0.7, -0.24, -0.8));
 // Wajah Thor dari atas, dari arah dadanya: puncak kepala di atas layar, papan pagar di latar (film 0:16);
 // sedikit dari sisi kanannya (Hela di sisi kirinya)
-const faceFrom = (d) => railH().add(new V3(-0.2 * d, d, 0.3 * d));
+const faceFrom = (d) => railH().add(new V3(-0.15 * d, 1.1 * d, -0.75 * d));
 // Kilasan vision: Odin sendirian di padang, makin dekat tiap kilasan
 const odinFar = (d) => () => ({ pos: at(odin.position, 0.2, 1.45, d), target: at(odin.position, 0, 1.15, 0), fov: 35 });
 
@@ -131,16 +131,18 @@ const TMCU_T = () => fThorH().add(new V3(0, -0.12, 0));
 const OCU = () => at(F, 0.25, 1.3, -1.3);        // dari tempat yang sama: whip pan ke Odin (sedikit dari bawah)
 const OTS_T = () => at(F, 0.75, 1.55, 2.2);      // dari balik bahu Thor (berlutut) ke Odin
 const OTS_STAND = () => at(F, 0.9, 1.9, 3.0);  // sama, saat Thor masih berdiri (0:24-0:31); cukup ke samping supaya Odin (tepat di belakang Thor) ter-reveal
-const OTS_O = () => at(odin.position, 0.5, 2.0, -1.0); // dari balik bahu Odin ke Thor (high angle)
+const OTS_O = () => at(odin.position, 0.42, 1.85, -0.85); // dari balik bahu Odin ke Thor (high angle)
 const WIDE = () => at(F, 0.9, 1.6, 3.5);         // lebar dari belakang Thor: Odin berjalan pergi
-const ODIN_BACK = () => at(odin.position, 0.4, 1.75, 1.3);
-const ODIN_TURN = () => at(odin.position, -1.6, 1.65, -1.0);
+const ODIN_BACK = () => local(odin, 0.9, 1.7, -2.6);  // 3/4 dari belakang kanan (film 1:25)
+const ODIN_TURN = () => local(odin, -2.6, 1.35, 3.6);   // 3/4 depan: wajah Odin menunduk (film 1:20)
+const odinMid = () => odinH().add(new V3(-0.3, -0.32, 0)); // setengah badan, Odin di kanan frame
+const odinTight = () => odinH().add(new V3(-0.15, -0.2, 0));
 // [detik potongan film, posisi, target, fov]; kamera mulai bergerak 0,3 s sebelum potongan
 const dialog = [
-    [31.0, TMCU, TMCU_T, 40], [35.6, OCU, odinH, 20], [40.2, TMCU, TMCU_T, 40], [44.0, OCU, odinH, 11],
-    [49.6, TMCU, TMCU_T, 40], [52.6, OTS_T, odinH, 35], [58.8, OTS_O, fThorH, 32], [61.2, OTS_T, odinH, 35],
+    [31.0, TMCU, TMCU_T, 40], [35.6, OCU, odinMid, 14], [40.2, TMCU, TMCU_T, 40], [44.0, OCU, odinTight, 10],
+    [49.6, TMCU, TMCU_T, 40], [52.6, OTS_T, () => odinH().add(new V3(0, -0.45, 0)), 22], [58.8, OTS_O, () => fThorH().add(new V3(-0.45, -0.35, 0)), 24], [61.2, OTS_T, () => odinH().add(new V3(0, -0.45, 0)), 22],
     [68.0, TMCU, TMCU_T, 40], [70.2, WIDE, () => at(odin.position, 0, 1.2, 0), 40], [74.0, TMCU, TMCU_T, 40],
-    [79.0, ODIN_BACK, odinH, 35], [80.0, ODIN_TURN, odinH, 24], [85.6, ODIN_BACK, odinH, 35],
+    [79.0, ODIN_TURN, () => odinH().add(new V3(0, -0.3, 0)), 12], [80.0, ODIN_TURN, () => odinH().add(new V3(0, -0.3, 0)), 12], [85.6, ODIN_BACK, () => odinH().add(new V3(0, -0.3, 0)), 24],
 ];
 const dialogKeys = (k) => dialog.map((d) => [d[0] - 0.3, d[k]]);
 const shake = (p, a) => new V3((Math.random() - 0.5) * a * p, (Math.random() - 0.5) * a * p, 0);
@@ -164,7 +166,7 @@ const shots = [
     { name: 'Close-up Hela', from: 12.6, to: 15.0, fn: (t, p) => ({ pos: helaClose(0.3), target: helaH().add(new V3(0, -0.05, -0.1)), fov: lerp(32, 28, p) }) },
     { name: 'Vision: Odin di padang (dekat)', from: 15.0, to: 15.8, fn: odinFar(5.5) },
     { name: 'Zoom in: wajah Thor terpejam', from: 15.8, to: SWITCH.toField,
-        fn: (t, p) => ({ pos: faceFrom(lerp(0.8, 0.55, ease(p))), target: railH(), fov: 35 }) },
+        fn: (t, p) => ({ pos: faceFrom(lerp(0.8, 0.55, ease(p))), target: railH(), fov: 35, roll: PI }) },
 
     // --- B. Padang rumput / vision (white-out di 17,6) ---
     { name: 'Dolly in: Thor berdiri di padang', from: SWITCH.toField, to: 24.2,
@@ -174,11 +176,11 @@ const shots = [
     { name: 'Yaw + zoom: dialog Thor <-> Odin (whip pan)', from: 30.7, to: 85.9, blend: 0.6,
         fn: (t) => { const arc = {}; const pos = trackArc(t, dialogKeys(1), 0.6, F, arc); return { pos, target: trackLook(t, dialogKeys(2), 0.6, pos, arc.sense), fov: track(t, dialogKeys(3), 0.6) }; } },
     { name: 'ORBIT + crane mundur: Thor sendirian', from: 85.9, to: SWITCH.toBalcony, blend: 1.2,
-        fn: (t, p) => ({ pos: orbitPos(F, lerp(3, 28, ease(p)), lerp(1.5, 7, ease(p)), PI + 0.9 * ease(p)), target: at(F, 0, 0.9, 0), fov: lerp(40, 35, p) }) },
+        fn: (t, p) => ({ pos: orbitPos(F, lerp(3, 12, ease(p)), lerp(1.5, 3.5, ease(p)), PI + 0.9 * ease(p)), target: at(F, 0, 0.9, 0), fov: lerp(40, 35, p) }) },
 
     // --- C. Kembali ke balkon (white-out di 92) ---
     { name: 'Zoom in: Thor membuka mata', from: SWITCH.toBalcony, to: 94.0,
-        fn: (t, p) => ({ pos: faceFrom(lerp(0.6, 0.5, p)), target: railH(), fov: 35 }) },
+        fn: (t, p) => ({ pos: faceFrom(lerp(0.6, 0.5, p)), target: railH(), fov: 35, roll: PI }) },
     { name: 'Close-up Hela', from: 94.0, to: 97.2, blend: 0.4,
         fn: (t, p) => ({ pos: helaClose(0.3), target: helaH().add(new V3(0, -0.05, -0.1)), fov: lerp(34, 30, p) }) },
     { name: 'Dolly: tangan Thor memercikkan petir', from: 97.2, to: 99.2, blend: 0.4,
@@ -199,10 +201,10 @@ const shots = [
     // --- D. Asgard (white-out di 104,8): Jembatan Pelangi sumbu X, gerbang emas di x = -62 ---
     { name: 'Yaw: siluet pasukan monster Hela (low angle)', from: SWITCH.toAsgard, to: 106.2,
         fn: (t, p) => ({ pos: at(ASGARD, -7, 0.5, 5), target: at(ASGARD, lerp(3, 20, p), 1.8, -1), fov: 45 }) },
-    { name: 'Tracking handheld: pertempuran di jembatan', from: 106.2, to: 107.8, blend: 0.4,
-        fn: (t, p) => ({ pos: at(ASGARD, -2 - 2 * p, 1.6, 2).add(shake(1, 0.12)), target: at(ASGARD, 8, 1.2, -1), fov: 50, roll: Math.sin(t * 9) * 0.04 }) },
+    { name: 'Tracking handheld: Heimdall bertarung di jembatan', from: 106.2, to: 107.8, blend: 0.4,
+        fn: (t, p) => ({ pos: local(heimdall, 1.5, 1.55, lerp(1.3, 1.6, p)).add(shake(1, 0.06)), target: head(heimdall).add(new V3(0.3, -0.25, 0)), fov: 45, roll: Math.sin(t * 9) * 0.03 }) },
     { name: 'Pitch: Korg menengadah (low angle)', from: 107.8, to: 108.8,
-        fn: (t, p) => ({ pos: local(korg, 0.2, 1.6, 3.4), target: head(korg).add(new V3(0, lerp(-0.2, 0.2, p), 0)), fov: 40 }) },
+        fn: (t, p) => ({ pos: local(korg, 0.3, 1.55, 2.7), target: head(korg).add(new V3(0, lerp(-0.45, -0.25, p), 0)), fov: 32 }) },
     { name: 'Pitch up: petir menghantam gerbang', from: 108.8, to: 109.6,
         fn: (t, p) => ({ pos: at(ASGARD, -20, 1.2, 10), target: at(ASGARD, -40, 3, 0).lerp(at(ASGARD, -62, 30, 0), ease(p)), fov: 55 }) },
     { name: 'Whip pan (yaw cepat)', from: 109.6, to: 110.8,
@@ -210,7 +212,7 @@ const shots = [
     { name: 'Roll pelan: tampak atas kota berasap', from: 110.8, to: 113.4,
         fn: (t, p) => ({ pos: at(ASGARD, -110, 150 - 15 * p, 20), target: at(ASGARD, -125, 0, 0), fov: 45, roll: 0.25 * p }) },
     { name: 'Zoom in: Loki tersenyum', from: 113.4, to: 115.8,
-        fn: (t, p) => ({ pos: local(loki, 0, 1.72, lerp(3.4, 2.7, ease(p))), target: head(loki).add(new V3(0, -0.1, 0)), fov: 32 }) },
+        fn: (t, p) => ({ pos: local(loki, 0.1, 1.7, lerp(3.4, 2.7, ease(p))), target: head(loki).add(new V3(0, -0.2, 0)), fov: lerp(17, 14, ease(p)) }) },
     { name: 'Pitch + zoom: Thor di dalam petir di langit', from: 115.8, to: 117.8, blend: 0.8,
         fn: (t, p) => ({ pos: at(ASGARD, -50, 2, 10), target: thorAsgard.position.clone(), fov: lerp(30, 24, p) }) },
     { name: 'Wide statis tampak samping: pasukan menyerbu, Thor menukik dengan petir', from: 117.8, to: 124.2,

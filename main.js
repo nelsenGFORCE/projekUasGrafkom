@@ -83,6 +83,8 @@ if (startAt !== null) { seek(+startAt); playing = false; }
 // Helper collision tampil saat HUD tampil
 camHelper.visible = true;
 colliderHelpers.forEach((hlp) => (hlp.visible = true));
+// index.html?hud=0: mulai tanpa HUD & helper (untuk rekam / membandingkan dengan film)
+if (new URLSearchParams(location.search).get('hud') === '0') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
 
 // =====================================================================
 // ANIMATION LOOP (pola Meet 7: dt dari time requestAnimationFrame)
