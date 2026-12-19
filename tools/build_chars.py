@@ -1,5 +1,5 @@
 """Sesuaikan 3 karakter dengan referensi film lalu ekspor GLB.
-usage: blender -b --factory-startup --python build_chars.py -- <models_dir> <out_dir> <preview_dir> [thor|hela|odin ...]
+usage: blender -b --factory-startup --python build_chars.py -- <models_dir> <out_dir> <preview_dir> [thor|hela|odin|loki ...]
 """
 import bpy, bmesh, sys, os, math
 import numpy as np
@@ -368,10 +368,21 @@ def build_odin():
     render('odin'); export('odin')
 
 
+def build_loki():
+    reset(); imp('loki')
+    # tanpa piala & pedang bawaan model
+    for o in list(bpy.context.scene.objects):
+        if o.type == 'MESH' and any(m and ('glass' in m.name or 'wp01' in m.name) for m in o.data.materials):
+            bpy.data.objects.remove(o)
+    normalize(1.88, LOKI_ROT)
+    render('loki'); export('loki')
+
+
+LOKI_ROT = 0
 PATCH_SCALE = 1.12
 PATCH_WIDTH = 0.85
 PATCH_HEAD = (-0.005, 0.0, 1.902)
 HELA_ROT = 0
 ARM_X = 0.14  # lebih dari ~14% tinggi badan dari sumbu tengah = lengan (T-pose)
 for n in WHICH:
-    {'thor': build_thor, 'hela': build_hela, 'odin': build_odin}[n]()
+    {'thor': build_thor, 'hela': build_hela, 'odin': build_odin, 'loki': build_loki}[n]()
