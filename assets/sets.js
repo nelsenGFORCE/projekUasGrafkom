@@ -237,7 +237,7 @@ export function buildBalcony(origin, phong, railTop) {
     const panH = railTop - 0.22 - 0.15;
     for (const dz of [-0.06, 0.06]) B.add(new T.PlaneGeometry(44, panH), M.filigree, 0, 0.15 + panH / 2, dz);
     B.box(M.stone, 0, railTop - 0.16, 0, 44, 0.12, 0.56);
-    B.add(new T.CylinderGeometry(0.3, 0.3, 44, 20).scale(1, 1, 0.25), M.stone, 0, railTop - 0.075, 0, 0, 0, PI / 2);
+    B.add(new T.CylinderGeometry(0.3, 0.3, 44, 20).scale(0.25, 1, 1), M.stone, 0, railTop - 0.075, 0, 0, 0, PI / 2);
     B.box(M.gold, 0, railTop - 0.2, -0.285, 44, 0.025, 0.02);
     B.box(M.gold, 0, railTop - 0.2, 0.285, 44, 0.025, 0.02);
     for (const s of [-1, 1]) for (let k = 0; k < 6; k++) { // tiang pagar (celah di tengah untuk Thor)

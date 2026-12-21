@@ -385,7 +385,7 @@ export function buildOdin(phong) {
     }
     put('Neck', seg(V(0, 1.54, -0.01), V(0, 1.65, -0.005), 0.06, 0.053), M.skin);
     portrait(put, M, 1.727, true);
-    // Penutup mata emas kusam dengan bibir logam, ukiran dan tali.
+    // Penutup mata emas kusam dengan bibir logam dan ukiran, tanpa tali (sesuai film).
     const patch = (g, m) => put('Head', g.rotateY(-0.33).translate(-0.035, 1.736, 0.098), m);
     patch(ball(0, 0, 0, 0.031, 0.026, 0.012, 24), M.patch);
     for (const radius of [0.03, 0.024]) {
@@ -395,7 +395,6 @@ export function buildOdin(phong) {
         const a = i*PI/3;
         patch(ball(0.027*sin(a), 0.023*cos(a), 0.006, 0.0017, 0.0017, 0.001, 8), M.rim);
     }
-    put('Head', sweep([V(-0.06, 1.736, 0.088), V(-0.086, 1.743, 0.044), V(-0.094, 1.739, -0.01)], 0.002), M.rim);
     // Lapisan dalam rambut mengisi ruang di belakang untaian sampai ke kerah.
     put('Head', ball(0, 1.667, -0.081, 0.096, 0.121, 0.051, 20), M.silver);
     put('Head', ball(0, 1.627, -0.08, 0.104, 0.109, 0.058, 18), M.hair);
