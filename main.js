@@ -5,11 +5,9 @@ import { updateWorld, lighting, toggleSpecular, colliderHelpers, END } from './w
 import { direct, curTarget, camHelper, shotName, isBlocked, resetShot } from './camera.js';
 
 // =====================================================================
-// MAIN (perekat, pemilik: Orang A; jarang diubah): HUD, keyboard, animation loop.
-// Alur data satu arah: world.js -> camera.js -> main.js (world.js tidak import camera.js)
+// MAIN: HUD, keyboard, animation loop
 // =====================================================================
 
-// OrbitControls hanya untuk debug (tombol F), cutscene digerakkan timeline
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enabled = false;
 
@@ -24,11 +22,9 @@ document.body.appendChild(hud);
 
 let time = 0, playing = true, freeCam = false, showHud = true;
 
-// Audio asli film (assets/scene_audio.mp3, detik 0 = detik 0 cutscene). Audio jadi jam utama
-// supaya gambar tidak bergeser dari suara; bagian audio setelah END tidak diputar.
 const audio = new Audio('assets/scene_audio.mp3');
 audio.preload = 'auto';
-const startAudio = () => { if (playing && time < END) audio.play().catch(() => {}); }; // browser butuh klik/tombol dulu
+const startAudio = () => { if (playing && time < END) audio.play().catch(() => {}); };
 
 function updateHUD() {
     const mm = Math.floor(time / 60), ss = (time % 60).toFixed(1).padStart(4, '0');
@@ -76,14 +72,11 @@ window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Buka langsung di detik tertentu untuk mengecek satu shot: index.html?t=23.1 (berhenti di sana)
 const startAt = new URLSearchParams(location.search).get('t');
 if (startAt !== null) { seek(+startAt); playing = false; }
 
-// Helper collision tampil saat HUD tampil
 camHelper.visible = true;
 colliderHelpers.forEach((hlp) => (hlp.visible = true));
-// index.html?hud=0: mulai tanpa HUD & helper (untuk rekam / membandingkan dengan film)
 if (new URLSearchParams(location.search).get('hud') === '0') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
 
 // =====================================================================
@@ -92,7 +85,7 @@ if (new URLSearchParams(location.search).get('hud') === '0') window.dispatchEven
 camera.position.set(0, 6, 12);
 var time_prev = 0;
 function animate(now) {
-    const dt = Math.min((now - time_prev) / 1000, 0.1); // detik, dibatasi saat tab tidak aktif
+    const dt = Math.min((now - time_prev) / 1000, 0.1);
     time_prev = now;
     const audioOn = !audio.paused && !audio.ended;
     if (playing && time < END) time = Math.min(audioOn ? audio.currentTime : time + dt, END);

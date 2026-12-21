@@ -2,12 +2,7 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // =====================================================================
-// KARAKTER PROSEDURAL (murni geometri three.js, tanpa file model):
-// Odin, Heimdall, Korg, dan prajurit Berserker Hela.
-// Odin/Heimdall/Korg punya kerangka THREE.Bone dengan nama tulang yang sama seperti rig Mixamo
-// (Hips_, Spine1_, Neck_, Head_, LeftArm_, LeftForeArm_, LeftHand_, LeftUpLeg_, LeftLeg_, LeftFoot_ ...),
-// jadi fungsi pose di world.js (makeBody, walkPose, idlePose, reach, addMarks) langsung bisa dipakai.
-// Ruang model: kaki di y = 0, menghadap +Z, kiri karakter = +X. Bagian tubuh = mesh kaku anak tulang.
+// KARAKTER PROSEDURAL (geometri three.js, tanpa file model)
 // =====================================================================
 
 const { PI, sin, cos } = Math;
@@ -18,7 +13,6 @@ function rng(seed) {
     return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-// Tekstur serat (rambut, jenggot, rambut gimbal): garis-garis vertikal halus
 function strandTex(base, seed, dark = 0.5) {
     const c = document.createElement('canvas');
     c.width = 128; c.height = 256;
@@ -35,7 +29,6 @@ function strandTex(base, seed, dark = 0.5) {
     t.colorSpace = T.SRGBColorSpace;
     return t;
 }
-// Tekstur kain kasar / kulit (noise butir)
 function grainTex(base, seed, amt = 0.12) {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
@@ -55,7 +48,6 @@ function grainTex(base, seed, amt = 0.12) {
 // ---------------------------------------------------------------------
 // GEOMETRI DASAR (dalam koordinat model absolut)
 // ---------------------------------------------------------------------
-// Ruas anggota badan dari titik a ke b: tabung meruncing + ujung bulat (kapsul meruncing)
 function seg(a, b, r1, r2, sz = 1, n = 14) {
     const d = b.clone().sub(a), len = d.length();
     const parts = [new T.CylinderGeometry(r2, r1, len, n, 1, true).translate(0, len / 2, 0),
@@ -65,7 +57,6 @@ function seg(a, b, r1, r2, sz = 1, n = 14) {
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()));
     return g.translate(a.x, a.y, a.z);
 }
-// Badan bulat dari profil [[y, jari-jari]] (lathe), dipipihkan di sumbu z
 function trunk(profile, sz = 0.65, n = 28) {
     const g = new T.LatheGeometry(profile.map(([y, r]) => new T.Vector2(Math.max(r, 0.001), y)), n);
     return g.scale(1, 1, sz);
@@ -75,7 +66,7 @@ const boxG = (x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => new T.BoxGeometry(w, 
 const cylG = (x, y, z, rt, rb, h, n = 12, rx = 0, ry = 0, rz = 0) => new T.CylinderGeometry(rt, rb, h, n).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
 
 // ---------------------------------------------------------------------
-// KERANGKA (THREE.Bone). P: proporsi karakter
+// KERANGKA (THREE.Bone)
 // ---------------------------------------------------------------------
 function skeleton(P) {
     const { h, sh, hip } = P;
@@ -105,7 +96,6 @@ function skeleton(P) {
         (par ? bones[par] : root).add(b);
         bones[k] = b;
     }
-    // put(tulang, geometri absolut, material): geometri dipindah ke ruang lokal tulang lalu dijadikan anak tulang
     const put = (k, geo, mat, shadow = true) => {
         const g = geo.clone().translate(-J[k].x, -J[k].y, -J[k].z);
         const m = new T.Mesh(g, mat);
@@ -116,8 +106,6 @@ function skeleton(P) {
     return { root, bones, J, put };
 }
 
-// Gabungkan ornamen kaku yang mengikuti tulang dan material yang sama.
-// Grup terpisah (misalnya pedang) tetap punya transformasi sendiri.
 function finishRig({ root, bones }) {
     const parts = Object.values(bones);
     if (root.userData.sword) parts.push(root.userData.sword);
@@ -140,7 +128,6 @@ function finishRig({ root, bones }) {
     return root;
 }
 
-// Kurva meruncing untuk rambut, lipatan dan jahitan. UV mengikuti arah serat.
 function sweep(points, width, tip = width, steps = 9, sides = 6) {
     const path = new T.CatmullRomCurve3(points);
     const g = new T.TubeGeometry(path, steps, 1, sides);
@@ -158,7 +145,6 @@ function sweep(points, width, tip = width, steps = 9, sides = 6) {
     return g;
 }
 
-// Bidang melengkung dari pasangan tepi kiri/kanan, mis. lapel atau selempang.
 function ribbon(rows) {
     const p = [], uv = [], index = [];
     rows.forEach(([a, b], i) => {
@@ -175,7 +161,6 @@ function ribbon(rows) {
     return g;
 }
 
-// Mata dan kelopak mengikuti lengkungan pelipis. Pusat wajah berada di y = cy.
 function portrait(put, M, cy, elder) {
     const P = (x, y, z) => V(x, cy + y, z);
     const add = (g, m) => put('Head', g, m);
@@ -202,7 +187,6 @@ function portrait(put, M, cy, elder) {
         add(ball(s * 0.089, cy - 0.012, -0.004, 0.012, 0.028, 0.018), skin);
         add(sweep([pt(0.009, 0.024, 0.103), pt(0.037, 0.03, 0.098), pt(0.063, 0.023, 0.076)], elder ? 0.007 : 0.005, 0.002), hair);
         if (elder && s < 0) continue;
-        // Kelopak atas sedikit menutup iris.
         const lid = (y) => [pt(0.018, 0.008, 0.1), pt(0.034, y, 0.103), pt(0.053, 0.009, 0.088)];
         add(ball(s * 0.034, cy + 0.009, 0.094, 0.016, 0.007, 0.008), M.white);
         add(ball(s * 0.033, cy + 0.009, 0.102, 0.006, 0.006, 0.002, 12), M.iris);
@@ -213,7 +197,6 @@ function portrait(put, M, cy, elder) {
         add(sweep(lid(0.001), 0.003, 0.001), skin);
         add(sweep([pt(0.02, -0.002, 0.1), pt(0.04, -0.006, 0.1), pt(0.058, 0, 0.085)], 0.001, 0.0002), M.crease);
     }
-    // Janggut menutup rahang tanpa menutupi mulut.
     const length = elder ? 0.131 : 0.069;
     add(ball(0, cy - 0.092, 0.035, 0.078, length * 0.63, 0.067, 24), hair);
     const random = rng(elder ? 81 : 83);
@@ -232,7 +215,6 @@ function portrait(put, M, cy, elder) {
     }
 }
 
-// Lengan & kaki standar (lengan baju, tangan, celana, sepatu)
 function limbs(S, M, o) {
     const { J, put } = S;
     for (const s of ['Left', 'Right']) {
@@ -258,7 +240,6 @@ function limbs(S, M, o) {
     }
 }
 
-// Tekstur linen (blazer Odin): anyaman halus, kontras rendah
 function linenTex(base, seed) {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
@@ -268,14 +249,13 @@ function linenTex(base, seed) {
         g.fillStyle = `rgba(0, 0, 0, ${0.03 + r() * 0.05})`; g.fillRect(0, i, 128, 1);
         g.fillStyle = `rgba(255, 255, 255, ${0.02 + r() * 0.04})`; g.fillRect(i, 0, 1, 128);
     }
-    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(0, 0, 0, ${r() * 0.05})`; g.fillRect(r() * 128, r() * 128, 20 + r() * 40, 1); } // kusut linen
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(0, 0, 0, ${r() * 0.05})`; g.fillRect(r() * 128, r() * 128, 20 + r() * 40, 1); }
     const t = new T.CanvasTexture(c);
     t.wrapS = t.wrapT = T.RepeatWrapping;
     t.repeat.set(4, 4);
     t.colorSpace = T.SRGBColorSpace;
     return t;
 }
-// Kemeja pink bergaris tipis vertikal
 function stripeTex() {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
@@ -288,7 +268,6 @@ function stripeTex() {
     t.colorSpace = T.SRGBColorSpace;
     return t;
 }
-// Kulit wajah tua: dasar pucat kemerahan, pipi & hidung memerah, kerut dahi, kerut mata (u = 0, 25 = depan bola)
 function faceTex() {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 256;
@@ -297,23 +276,21 @@ function faceTex() {
     const blush = (x, y, r, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(200, 95, 85, ${a})`); gr.addColorStop(1, 'rgba(200, 95, 85, 0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
     blush(128, 150, 34, 0.35); blush(98, 150, 30, 0.3); blush(158, 150, 30, 0.3);
     g.strokeStyle = 'rgba(110, 60, 45, 0.45)'; g.lineWidth = 1.6;
-    for (const y of [62, 72, 82]) { g.beginPath(); g.moveTo(96, y + 4); g.quadraticCurveTo(128, y - 3, 160, y + 4); g.stroke(); } // kerut dahi
-    for (const s of [-1, 1]) for (const k of [0, 6, 12]) { g.beginPath(); g.moveTo(128 + s * 40, 118 + k); g.lineTo(128 + s * 54, 112 + k * 1.4); g.stroke(); } // kerut mata
-    g.beginPath(); g.moveTo(110, 165); g.quadraticCurveTo(100, 185, 104, 200); g.moveTo(146, 165); g.quadraticCurveTo(156, 185, 152, 200); g.stroke(); // garis senyum
+    for (const y of [62, 72, 82]) { g.beginPath(); g.moveTo(96, y + 4); g.quadraticCurveTo(128, y - 3, 160, y + 4); g.stroke(); }
+    for (const s of [-1, 1]) for (const k of [0, 6, 12]) { g.beginPath(); g.moveTo(128 + s * 40, 118 + k); g.lineTo(128 + s * 54, 112 + k * 1.4); g.stroke(); }
+    g.beginPath(); g.moveTo(110, 165); g.quadraticCurveTo(100, 185, 104, 200); g.moveTo(146, 165); g.quadraticCurveTo(156, 185, 152, 200); g.stroke();
     const t = new T.CanvasTexture(c);
     t.colorSpace = T.SRGBColorSpace;
     return t;
 }
 
 // ---------------------------------------------------------------------
-// ODIN (film 0:24-1:27, referensi close-up 0:36): rambut putih disisir ke belakang dengan dahi tinggi,
-// rambut panjang jatuh di belakang telinga sampai bahu, jenggot putih bulat lebat, penutup mata logam cembung
-// di mata kanan, blazer linen krem TERBUKA di atas kemeja pink bergaris berkancing, celana biru tua lurus
+// ODIN (film 0:24-1:27)
 // ---------------------------------------------------------------------
 export function buildOdin(phong) {
-    const P = { h: 1.85, sh: 0.25, hip: 0.12 }; // bahu & pinggul lebar (badan besar seperti di film)
+    const P = { h: 1.85, sh: 0.25, hip: 0.12 };
     const S = skeleton(P), { J, put } = S;
-    const tr = { transparent: true }; // Odin memudar saat pergi
+    const tr = { transparent: true };
     const hairTex = strandTex('#f3f1ec', 3, 0.2);
     hairTex.repeat.set(2, 1);
     const M = {
@@ -341,9 +318,9 @@ export function buildOdin(phong) {
     put('Spine1', trunk(shirtP.filter(([y]) => y >= 1.12), 0.78), M.shirt);
     put('Hips', trunk(shirtP.filter(([y]) => y <= 1.12), 0.78), M.shirt);
     const shirtZ = (y) => { let r = 0.16; for (let i = 1; i < shirtP.length; i++) if (y <= shirtP[i][0]) { const [y0, r0] = shirtP[i - 1], [y1, r1] = shirtP[i]; r = r0 + (r1 - r0) * (y - y0) / (y1 - y0); break; } return r * 0.78; };
-    for (let y = 1.0; y <= 1.46; y += 0.075) put(y > 1.1 ? 'Spine1' : 'Hips', ball(0.004, y, shirtZ(y) + 0.006, 0.007, 0.007, 0.004, 8), M.button); // kancing
-    put('Spine1', boxG(0, 1.28, shirtZ(1.28) + 0.001, 0.022, 0.38, 0.004, 0.013), M.shirt);                        // plaket kancing
-    for (const s of [-1, 1]) put('Spine1', boxG(s * 0.045, 1.555, 0.075, 0.06, 0.045, 0.012, -0.6, s * 0.25, s * 0.55), M.shirt); // kerah terbuka
+    for (let y = 1.0; y <= 1.46; y += 0.075) put(y > 1.1 ? 'Spine1' : 'Hips', ball(0.004, y, shirtZ(y) + 0.006, 0.007, 0.007, 0.004, 8), M.button);
+    put('Spine1', boxG(0, 1.28, shirtZ(1.28) + 0.001, 0.022, 0.38, 0.004, 0.013), M.shirt);
+    for (const s of [-1, 1]) put('Spine1', boxG(s * 0.045, 1.555, 0.075, 0.06, 0.045, 0.012, -0.6, s * 0.25, s * 0.55), M.shirt);
     // --- celana: pinggang tinggi ---
     put('Hips', trunk([[0.82, 0.2], [0.9, 0.212], [0.96, 0.21]], 0.78), M.pants);
     // --- blazer terbuka: lathe dengan celah di depan (phiStart/phiLength), lebih lebar di bawah ---
@@ -359,7 +336,6 @@ export function buildOdin(phong) {
     }
     coat.computeVertexNormals();
     put('Hips', coat, M.blazer);
-    // Lapel bertakik, garis jahit, dan saku mengikuti kontur jas.
     for (const s of [-1, 1]) {
         const point = (x, y, z) => V(s*x, y, z);
         const lapel = [
@@ -385,7 +361,6 @@ export function buildOdin(phong) {
     }
     put('Neck', seg(V(0, 1.54, -0.01), V(0, 1.65, -0.005), 0.06, 0.053), M.skin);
     portrait(put, M, 1.727, true);
-    // Penutup mata emas kusam dengan bibir logam dan ukiran, tanpa tali (sesuai film).
     const patch = (g, m) => put('Head', g.rotateY(-0.33).translate(-0.035, 1.736, 0.098), m);
     patch(ball(0, 0, 0, 0.031, 0.026, 0.012, 24), M.patch);
     for (const radius of [0.03, 0.024]) {
@@ -395,7 +370,6 @@ export function buildOdin(phong) {
         const a = i*PI/3;
         patch(ball(0.027*sin(a), 0.023*cos(a), 0.006, 0.0017, 0.0017, 0.001, 8), M.rim);
     }
-    // Lapisan dalam rambut mengisi ruang di belakang untaian sampai ke kerah.
     put('Head', ball(0, 1.667, -0.081, 0.096, 0.121, 0.051, 20), M.silver);
     put('Head', ball(0, 1.627, -0.08, 0.104, 0.109, 0.058, 18), M.hair);
     for (const s of [-1, 1]) {
@@ -406,7 +380,6 @@ export function buildOdin(phong) {
                 V(s*(0.116-a*0.37), 1.537+0.013*sin(i), -0.004-a)], 0.01, 0.002, 12), i%3===0?M.silver:M.hair);
         }
     }
-    // Untaian putih disisir dari dahi ke tengkuk.
     put('Head', ball(0, 1.765, -0.035, 0.095, 0.087, 0.087, 28), M.hair);
     const r = rng(41);
     for (let i = -16;i<=16;i++) {
@@ -424,13 +397,12 @@ export function buildOdin(phong) {
     // --- lengan blazer longgar, tangan, celana lurus, sepatu ---
     limbs(S, { skin: M.skin, sleeve: M.blazer, pants: M.pants, shoe: M.shoe, sole: M.sole },
         { arm: [0.072, 0.07], fore: [0.068, 0.062], thigh: [0.115, 0.098], calf: [0.094, 0.086], foot: [0.052, 0.04, 0.125] });
-    for (const s of ['Left', 'Right']) put(s + 'Hand', cylG(J[s + 'Hand'].x, J[s + 'Hand'].y + 0.012, J[s + 'Hand'].z, 0.055, 0.055, 0.02, 12), M.shirt); // manset kemeja
+    for (const s of ['Left', 'Right']) put(s + 'Hand', cylG(J[s + 'Hand'].x, J[s + 'Hand'].y + 0.012, J[s + 'Hand'].z, 0.055, 0.055, 0.02, 12), M.shirt);
     return finishRig(S);
 }
 
 // ---------------------------------------------------------------------
-// HEIMDALL (film 1:46): kulit gelap, rambut gimbal sebahu, jenggot pendek, mata keemasan,
-// rompi kulit merah kecokelatan, ikat pinggang, pelindung lengan, sepatu bot tinggi, pedang Hofund
+// HEIMDALL (film 1:46)
 // ---------------------------------------------------------------------
 export function buildHeimdall(phong) {
     const P = { h: 1.92, sh: 0.215, hip: 0.105 };
@@ -447,7 +419,6 @@ export function buildHeimdall(phong) {
         iris: new T.MeshBasicMaterial({ color: 0xffb43a }),
         white: phong(0xe9e2d6, 0x666666, 60),
     };
-    // Cahaya pantul tipis pada kulit dan tenunan untuk shot gelap di jembatan.
     M.skin.emissive.set(0x291811);
     M.tunic.emissive.set(0x26161a);
     M.dread.emissive.set(0x100e13);
@@ -459,7 +430,6 @@ export function buildHeimdall(phong) {
     const clasp = phong(0xefd080, 0xfff4dd, 65, {emissive:0x715122});
     M.steel.emissive.set(0x5c584d);
     M.gold.emissive.set(0x46311a);
-    // Tunik tanpa lengan, lipatan diagonal dan sabuk kulit bertumpuk.
     put('Spine1', trunk([[1.07, 0.18], [1.22, 0.178], [1.39, 0.205], [1.51, 0.228], [1.563, 0.211],
         [1.611, 0.16], [1.638, 0.071]], 0.69), vest);
     put('Hips', trunk([[0.64, 0.239], [0.84, 0.213], [1.02, 0.181], [1.12, 0.187]], 0.72), M.tunic);
@@ -480,7 +450,6 @@ export function buildHeimdall(phong) {
             const a = s*i*0.29;
             put('Hips', ball(0.199*sin(a), 1.07, 0.156*cos(a), 0.007, 0.007, 0.007, 8), bronze);
         }
-        // Bahu dan pinggiran selempang bersulam.
         const rows = [
             [V(0.092*s, 1.625, -0.093), V(0.179*s, 1.573, -0.091)],
             [V(0.085*s, 1.644, 0), V(0.181*s, 1.605, 0)],
@@ -496,7 +465,6 @@ export function buildHeimdall(phong) {
     }
     put('Neck', seg(V(0, 1.594, -0.015), V(0, 1.727, 0.003), 0.078, 0.063), M.skin);
     portrait(put, M, 1.79, false);
-    // Belahan rambut menyapu ke belakang. Panjang, kelengkungan dan ikatan tiap gimbal berbeda.
     put('Head', ball(0, 1.838, -0.038, 0.102, 0.079, 0.089, 24), M.dread);
     put('Head', new T.SphereGeometry(1, 32, 16, 0, 2*PI, 0, PI*0.56)
         .scale(0.096, 0.117, 0.109).rotateX(-0.58).translate(0, 1.793, -0.003), M.dread);
@@ -540,7 +508,6 @@ export function buildHeimdall(phong) {
             put(arm, sweep([at(t), at(t+0.047)], radius, radius, 2, 14), t===0.44?edge:bronze);
         }
     }
-    // Lekuk pipi dan lengan tetap terbaca saat cahaya datang dari belakang.
     for (const bone of Object.values(bones)) {
         for (const mesh of bone.children) {
             if (mesh.material !== M.skin) continue;
@@ -554,10 +521,8 @@ export function buildHeimdall(phong) {
         }
     }
     M.skin.vertexColors = true;
-    // Pedang Hofund di tangan kanan (anak tulang tangan -> ikut setiap ayunan)
     const sword = new T.Group();
     for (const side of [-1, 1]) {
-        // Alur tengah bilah, pinggiran tajam, dan sayap pelindung gagang.
         sword.add(new T.Mesh(boxG(0, 0.605, side*0.009, 0.009, 0.91, 0.002), bronze));
         sword.add(new T.Mesh(boxG(side*0.025, 0.598, 0, 0.005, 0.95, 0.014, 0, 0, side*0.004), clasp));
         sword.add(new T.Mesh(sweep([V(side*0.022, 0.145, 0), V(side*0.101, 0.166, 0), V(side*0.128, 0.25, 0)], 0.02, 0.003), clasp));
@@ -567,7 +532,7 @@ export function buildHeimdall(phong) {
     const blade = new T.Shape([new T.Vector2(-0.028, 0), new T.Vector2(0.028, 0), new T.Vector2(0.024, 0.95), new T.Vector2(0, 1.06), new T.Vector2(-0.024, 0.95)]);
     sword.add(new T.Mesh(new T.ExtrudeGeometry(blade, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1 }).translate(0, 0.12, -0.004), M.steel));
     sword.add(new T.Mesh(cylG(0, 0.03, 0, 0.017, 0.017, 0.2, 8), M.leather));
-    sword.add(new T.Mesh(new T.TorusGeometry(0.11, 0.014, 6, 16, PI).rotateZ(PI).translate(0, 0.2, 0), M.gold)); // pelindung tangan melengkung
+    sword.add(new T.Mesh(new T.TorusGeometry(0.11, 0.014, 6, 16, PI).rotateZ(PI).translate(0, 0.2, 0), M.gold));
     sword.add(new T.Mesh(boxG(0, 0.13, 0, 0.12, 0.03, 0.03), M.gold));
     sword.add(new T.Mesh(ball(0, -0.08, 0, 0.026), M.gold));
     sword.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
@@ -580,13 +545,11 @@ export function buildHeimdall(phong) {
 }
 
 // ---------------------------------------------------------------------
-// KORG (film 1:46-1:48): manusia batu besar 2, 6 m, bongkah batu biru-abu bersudut (flat shading),
-// mata biru muda, bahu dan lengan sangat besar
+// KORG (film 1:46-1:48)
 // ---------------------------------------------------------------------
 export function buildKorg(phong) {
     const P = { h: 2.6, sh: 0.36, hip: 0.16 };
     const S = skeleton(P), { J, put } = S;
-    // Retakan bercabang dan butiran mineral dipakai kembali pada setiap keping.
     const r = rng(29);
     const stone = grainTex('#a1a8b1', 51, 0.48);
     const ctx = stone.image.getContext('2d');
@@ -615,7 +578,6 @@ export function buildKorg(phong) {
         iron: phong(0x393238, 0x635857, 44, {side:T.DoubleSide}),
         brass: phong(0xac926b, 0xf3dec0, 64),
     };
-    // Deformasi konsisten pada koordinat yang sama agar sisi batu tetap rapat.
     function slab(bone, x, y, z, w, h, d, tilt = 0, mat = M.mid, detail = 0) {
         const g = new T.DodecahedronGeometry(1, detail);
         const pos = g.attributes.position, phase = r()*16;
@@ -627,8 +589,6 @@ export function buildKorg(phong) {
         g.computeVertexNormals();
         put(bone, g.scale(w, h, d).rotateZ(tilt).translate(x, y, z), mat);
     }
-    // Muka terdiri dari rahang, tulang pipi, pelipis dan alis terpisah.
-    // Bagian depan lebih menonjol supaya dagu tidak tenggelam ke dada.
     const face = (...args) => slab('Head', ...args);
     slab('Neck', 0, 2.206, 0.023, 0.152, 0.191, 0.15, 0, M.core, 1);
     face(0, 2.397, 0.087, 0.16, 0.188, 0.159, 0, M.mid, 1);
@@ -688,7 +648,6 @@ export function buildKorg(phong) {
         slab(side+'Foot', f.x, 0.089, f.z+0.087, 0.127, 0.091, 0.198);
     }
     slab('LeftArm', 0.4, 2.006, -0.024, 0.211, 0.192, 0.189, 0, M.core);
-    // Bahu kanan berbatu, bahu kiri ditutup zirah bertingkat berpaku.
     for (let j = 0;j<8;j++) {
         const a = j*0.79;
         slab('RightArm', -0.42+sin(a)*0.103, 2.179+r()*0.047, cos(a)*0.109, 0.071, 0.098, 0.086, -0.28, M.light);
@@ -711,7 +670,6 @@ export function buildKorg(phong) {
         put('LeftArm', cylG(x, y, -0.034, radius-0.023, radius, 0.126, 16, 0, 0, 0.11), M.iron);
         put('LeftArm', cylG(x, y-0.058, -0.034, radius, radius, 0.012, 16, 0, 0, 0.11), M.edge);
     }
-    // Selempang kulit menyilang di dada dan terikat pada medali perunggu.
     for (const s of [-1, 1]) {
         const path = [V(0.234*s, 2.203, -0.098), V(0.239*s, 2.187, 0.169), V(0.214*s, 2.091, 0.318),
             V(0.122*s, 1.986, 0.325), V(0, 1.858, 0.302), V(-0.141*s, 1.709, 0.286), V(-0.212*s, 1.468, 0.226)];
@@ -734,10 +692,7 @@ export function buildKorg(phong) {
 }
 
 // ---------------------------------------------------------------------
-// BERSERKER (prajurit mayat hidup Hela, film 1:45-2:04): zirah hitam kebiruan, helm topeng bertanduk
-// melengkung, mata hijau menyala, tabard compang-camping. Dua varian: tombak / pedang + perisai bundar.
-// Geometri dibuat sekali per varian lalu dipakai bersama (hemat memori); kaki di pivot pinggul (animasi langkah).
-// make(variant, armorMat) -> { group, legs: [pivotKiri, pivotKanan] }
+// BERSERKER: prajurit Hela (film 1:45-2:04)
 // ---------------------------------------------------------------------
 export function berserkerFactory(phong) {
     const M = {
@@ -749,24 +704,22 @@ export function berserkerFactory(phong) {
     const H = 2.0, SH = 0.25;
     const part = () => ({ armor: [], trim: [], cloth: [], wood: [], eye: [] });
     const merge = (list) => list.length ? mergeGeometries(list.map((g) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); return n; })) : null;
-    const jag = (w, top, bot, z, n) => { // tabard: panel kain dengan ujung bawah bergerigi
+    const jag = (w, top, bot, z, n) => {
         const pts = [new T.Vector2(-w / 2, top), new T.Vector2(w / 2, top)];
         for (let i = 0; i <= n; i++) pts.push(new T.Vector2(w / 2 - (i / n) * w, bot + (i % 2 ? 0.08 : 0) + sin(i * 2.3) * 0.03));
         return new T.ShapeGeometry(new T.Shape(pts)).translate(0, 0, z);
     };
     function body(variant) {
         const p = part();
-        // badan: pelat dada, sabuk berlapis, rok zirah (faulds)
         p.armor.push(trunk([[1.02, 0.2], [1.18, 0.21], [1.36, 0.25], [1.52, 0.27], [1.6, 0.22], [1.65, 0.1]], 0.68, 18));
         for (const y of [1.06, 1.12, 1.18]) p.trim.push(new T.TorusGeometry(0.205, 0.012, 5, 18).rotateX(PI / 2).scale(1, 1, 0.68).translate(0, y, 0));
         p.armor.push(trunk([[0.78, 0.25], [0.9, 0.23], [1.04, 0.2]], 0.72, 18));
         p.cloth.push(jag(0.26, 1.0, 0.5, 0.17, 7), jag(0.3, 1.0, 0.45, -0.17, 7));
-        p.trim.push(boxG(0, 1.4, 0.18, 0.05, 0.3, 0.02)); // rusuk tengah pelat dada
-        for (const s of [-1, 1]) { // bahu berlapis tiga
+        p.trim.push(boxG(0, 1.4, 0.18, 0.05, 0.3, 0.02));
+        for (const s of [-1, 1]) {
             for (let k = 0; k < 3; k++) p.armor.push(new T.SphereGeometry(1, 12, 6, 0, 2 * PI, 0, PI / 2).scale(0.15 - k * 0.012, 0.1, 0.15).rotateZ(-s * (0.5 + k * 0.25)).translate(s * (0.27 + k * 0.03), 1.61 - k * 0.07, 0));
             p.trim.push(new T.TorusGeometry(0.15, 0.01, 4, 16).rotateX(PI / 2).rotateZ(-s * 0.5).translate(s * 0.27, 1.6, 0));
         }
-        // kepala: helm bulat + topeng, celah mata hijau, tanduk melengkung ke atas-belakang, jambul
         p.armor.push(ball(0, 1.81, 0.0, 0.125, 0.145, 0.135, 16));
         p.trim.push(boxG(0, 1.78, 0.115, 0.17, 0.12, 0.04, -0.1));
         p.armor.push(boxG(0, 1.95, -0.02, 0.025, 0.08, 0.26));
@@ -775,16 +728,15 @@ export function berserkerFactory(phong) {
             p.trim.push(new T.TorusGeometry(0.17, 0.025, 6, 12, PI * 0.62).rotateY(PI / 2).rotateZ(PI).translate(s * 0.11, 2.0, -0.1).rotateZ(s * 0.25));
             p.trim.push(new T.ConeGeometry(0.03, 0.12, 6).rotateX(-0.9).translate(s * 0.11, 2.1, -0.24));
         }
-        // lengan dalam pose memegang senjata
         const shR = V(-SH, 1.6, 0), shL = V(SH, 1.6, 0);
         let hR, hL, eR, eL;
-        if (variant === 0) { // tombak dipegang dua tangan, condong ke depan-atas
+        if (variant === 0) {
             hR = V(-0.12, 1.2, 0.38); hL = V(0.06, 1.42, 0.55); eR = V(-0.3, 1.32, 0.12); eL = V(0.28, 1.4, 0.25);
             const a = V(-0.2, 0.75, 0.05), b = V(0.2, 2.2, 1.2), d = b.clone().sub(a);
             p.wood.push(seg(a, b, 0.02, 0.02, 1, 6));
             const tip = b.clone().addScaledVector(d.normalize(), 0.18);
             p.trim.push(new T.ConeGeometry(0.045, 0.36, 4).scale(1, 1, 0.3).applyQuaternion(new T.Quaternion().setFromUnitVectors(V(0, 1, 0), d)).translate(tip.x, tip.y, tip.z));
-        } else { // pedang di tangan kanan terangkat, perisai bundar di lengan kiri
+        } else {
             hR = V(-0.32, 1.72, 0.22); eR = V(-0.4, 1.42, 0.05); hL = V(0.2, 1.22, 0.32); eL = V(0.32, 1.3, 0.12);
             p.trim.push(new T.BoxGeometry(0.06, 0.8, 0.012).translate(0, 0.45, 0).rotateX(-0.6).translate(hR.x, hR.y, hR.z));
             p.trim.push(boxG(hR.x, hR.y + 0.04, hR.z, 0.16, 0.025, 0.03, -0.6));
@@ -798,7 +750,6 @@ export function berserkerFactory(phong) {
         }
         return p;
     }
-    // kaki di ruang pivot pinggul (pivot di (±0.12, 0.95, 0))
     const legGeo = merge([seg(V(0, 0, 0), V(0, -0.42, 0.02), 0.1, 0.08, 1, 8), ball(0, -0.44, 0.06, 0.07, 0.07, 0.05, 8),
         seg(V(0, -0.46, 0.02), V(0, -0.85, -0.01), 0.075, 0.06, 1, 8), boxG(0, -0.9, 0.06, 0.12, 0.09, 0.26)]);
     const variants = [body(0), body(1)].map((p) => Object.fromEntries(Object.entries(p).map(([k, l]) => [k, merge(l)])));

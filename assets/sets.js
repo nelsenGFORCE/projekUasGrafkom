@@ -2,21 +2,16 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // =====================================================================
-// SET LINGKUNGAN PROSEDURAL (murni three.js, tanpa file model):
-// - buildBalcony: balkon istana Asgard (film 0:00-0:17 dan 1:32-1:44)
-// - buildAsgardCity: menara istana, kota, gerbang emas, lantai Bifrost pelangi (1:44-2:08)
-// Semua tekstur digambar di <canvas>; geometri statis digabung per material (sedikit draw call).
+// SET LINGKUNGAN PROSEDURAL (three.js, tanpa file model)
 // =====================================================================
 
 const { PI, sin, cos } = Math;
 
-// Acak tetap (hasil sama tiap dibuka)
 function rng(seed) {
     let s = seed >>> 0;
     return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-// Value noise 2D halus (untuk tinggi pegunungan)
 function makeNoise2(seed) {
     const r = rng(seed), P = new Float32Array(256 * 256);
     for (let i = 0; i < P.length; i++) P[i] = r();
@@ -40,7 +35,6 @@ function canvasTex(w, h, draw, srgb = true) {
 }
 const rep = (tex, x, y) => { const t = tex.clone(); t.repeat.set(x, y); t.needsUpdate = true; return t; };
 
-// Penggabung geometri: satu Mesh per material
 function batcher(parent) {
     const lists = new Map();
     const add = (g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
@@ -67,7 +61,6 @@ function batcher(parent) {
 // ---------------------------------------------------------------------
 // TEKSTUR KANVAS
 // ---------------------------------------------------------------------
-// Kisi filigri emas pagar (film 0:00: lengkung saling mengait). Latar transparan -> alphaTest
 function filigreeTex() {
     return canvasTex(256, 256, (g, w) => {
         const stroke = (fn, dark = '#3b2a12', light = '#e3bf6a') => {
@@ -76,10 +69,10 @@ function filigreeTex() {
             g.strokeStyle = light; g.lineWidth = 7; g.beginPath(); fn(); g.stroke();
         };
         const c = w / 2;
-        stroke(() => g.rect(6, 6, w - 12, w - 12));                       // bingkai
-        stroke(() => { g.moveTo(c + 44, c); g.arc(c, c, 44, 0, 2 * PI); }); // cincin tengah
+        stroke(() => g.rect(6, 6, w - 12, w - 12));
+        stroke(() => { g.moveTo(c + 44, c); g.arc(c, c, 44, 0, 2 * PI); });
         stroke(() => { g.moveTo(c + 16, c); g.arc(c, c, 16, 0, 2 * PI); });
-        for (let k = 0; k < 4; k++) {                                       // gulungan S dari tiap sudut
+        for (let k = 0; k < 4; k++) {
             const a = k * PI / 2 + PI / 4, cx = c + cos(a) * 92, cy = c + sin(a) * 92;
             stroke(() => { g.moveTo(cx + 30, cy); g.arc(cx, cy, 30, 0, 2 * PI); });
             stroke(() => { g.moveTo(c + cos(a) * 44, c + sin(a) * 44); g.quadraticCurveTo(c + cos(a + 0.6) * 80, c + sin(a + 0.6) * 80, cx - cos(a) * 30, cy - sin(a) * 30); });
@@ -88,18 +81,16 @@ function filigreeTex() {
     });
 }
 
-// Relief dinding istana: panel berukir perunggu gelap dengan list emas (film 0:02 latar Hela)
 function reliefTex() {
     return canvasTex(512, 512, (g, w) => {
         const r = rng(7);
         g.fillStyle = '#3d2f22'; g.fillRect(0, 0, w, w);
-        for (let i = 0; i < 1400; i++) { // butir batu
+        for (let i = 0; i < 1400; i++) {
             g.fillStyle = `rgba(${r() < 0.5 ? '255,220,170' : '0,0,0'},${0.04 + r() * 0.05})`;
             g.fillRect(r() * w, r() * w, 2 + r() * 6, 2 + r() * 6);
         }
         const line = (col, lw, fn) => { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); fn(); g.stroke(); };
         for (const [x0, y0] of [[0, 0], [256, 0], [0, 256], [256, 256]]) {
-            // panel lengkung runcing + roset + jalinan
             const arch = () => { g.moveTo(x0 + 40, y0 + 236); g.lineTo(x0 + 40, y0 + 110); g.quadraticCurveTo(x0 + 40, y0 + 40, x0 + 128, y0 + 22); g.quadraticCurveTo(x0 + 216, y0 + 40, x0 + 216, y0 + 110); g.lineTo(x0 + 216, y0 + 236); g.closePath(); };
             line('#1b140d', 14, arch); line('#a8854a', 5, arch);
             const ros = () => { for (let k = 0; k < 8; k++) { const a = k * PI / 4; g.moveTo(x0 + 128, y0 + 112); g.lineTo(x0 + 128 + cos(a) * 46, y0 + 112 + sin(a) * 46); } g.moveTo(x0 + 174, y0 + 112); g.arc(x0 + 128, y0 + 112, 46, 0, 2 * PI); g.moveTo(x0 + 148, y0 + 112); g.arc(x0 + 128, y0 + 112, 20, 0, 2 * PI); };
@@ -111,7 +102,6 @@ function reliefTex() {
     });
 }
 
-// Sirip miring istana (film 0:00 kanan): perunggu dengan rusuk emas vertikal & ukiran chevron
 function finTex() {
     return canvasTex(256, 1024, (g, w, h) => {
         const grad = g.createLinearGradient(0, 0, w, 0);
@@ -126,7 +116,6 @@ function finTex() {
     });
 }
 
-// Lantai teras: lempeng batu besar + garis inlay emas
 function slabTex() {
     return canvasTex(512, 512, (g, w) => {
         const r = rng(3);
@@ -143,7 +132,6 @@ function slabTex() {
     });
 }
 
-// Serat rambut/jenggot & garis bercahaya Bifrost dipakai juga oleh modul lain
 export function strandTex(seed = 5) {
     return canvasTex(128, 256, (g, w, h) => {
         const r = rng(seed);
@@ -156,7 +144,6 @@ export function strandTex(seed = 5) {
     });
 }
 
-// Lantai Bifrost (film 2:04): kaca gelap dengan guratan cahaya pelangi memanjang
 function bifrostTex() {
     return canvasTex(1024, 256, (g, w, h) => {
         const r = rng(11);
@@ -175,24 +162,22 @@ function bifrostTex() {
 }
 
 // ---------------------------------------------------------------------
-// MENARA ASGARD: batang beralur emas, cincin balkon, mahkota kolom, kubah + puncak
-// (dipakai di luar balkon dan di kota Asgard)
+// MENARA ASGARD
 // ---------------------------------------------------------------------
 function tower(B, M, x, z, r, top, base = -80) {
     const h = top - base;
     B.cyl(M.stone, x, base + h / 2, z, r * 0.92, r * 1.05, h, 16);
-    for (let i = 0; i < 12; i++) { // rusuk emas vertikal
+    for (let i = 0; i < 12; i++) {
         const a = i * PI / 6;
         B.box(M.gold, x + sin(a) * r * 0.97, base + h / 2, z + cos(a) * r * 0.97, r * 0.09, h, r * 0.09, 0, a);
     }
     const tiers = [top - r * 5.5, top - r * 3.2];
-    for (const y of tiers) { // balkon bercincin + list emas
+    for (const y of tiers) {
         B.cyl(M.stone, x, y, z, r * 1.35, r * 1.15, r * 0.35, 20);
         B.add(new T.TorusGeometry(r * 1.32, r * 0.05, 6, 28), M.gold, x, y + r * 0.2, z, PI / 2);
         for (let i = 0; i < 16; i++) { const a = i * PI / 8; B.cyl(M.stone, x + sin(a) * r * 1.25, y + r * 0.4, z + cos(a) * r * 1.25, r * 0.035, r * 0.035, r * 0.45, 5); }
         for (let i = 0; i < 6; i++) { const a = i * PI / 3 + 0.3; B.box(M.window, x + sin(a) * r * 0.93, y - r * 0.9, z + cos(a) * r * 0.93, r * 0.22, r * 0.7, r * 0.12, 0, a); }
     }
-    // mahkota kolom (tempietto) + entablatur + kubah + puncak
     B.cyl(M.stone, x, top, z, r * 1.05, r * 1.05, r * 0.3, 20);
     for (let i = 0; i < 12; i++) { const a = i * PI / 6; B.cyl(M.stone, x + sin(a) * r * 0.85, top + r * 0.75, z + cos(a) * r * 0.85, r * 0.07, r * 0.08, r * 1.2, 6); }
     B.cyl(M.dark, x, top + r * 0.75, z, r * 0.6, r * 0.6, r * 1.2, 12);
@@ -202,8 +187,7 @@ function tower(B, M, x, z, r, top, base = -80) {
 }
 
 // ---------------------------------------------------------------------
-// BALKON ISTANA. Koordinat lokal: pagar di z = 0 sepanjang X (atas pagar = railTop),
-// teras ke +Z, jurang ke -Z. Kembalikan Group (disembunyikan di luar lokasi balkon).
+// BALKON ISTANA
 // ---------------------------------------------------------------------
 export function buildBalcony(origin, phong, railTop) {
     const set = new T.Group();
@@ -229,7 +213,7 @@ export function buildBalcony(origin, phong, railTop) {
     B.box(M.stone, 0, -0.45, -0.38, 44, 0.5, 0.55);
     B.box(M.gold, 0, -0.2, -0.66, 44, 0.05, 0.04);
     for (let x = -21; x <= 21; x += 1.5) B.box(M.stone, x, -1.05, -0.3, 0.35, 0.9, 0.45, -0.25);
-    B.box(M.cliff, 0, -40.7, 1.2, 44, 80, 2); // dinding istana turun ke jurang
+    B.box(M.cliff, 0, -40.7, 1.2, 44, 80, 2);
 
     // --- Pagar: kaki, panel filigri emas, list + papan atas membulat (Thor bersandar di atasnya) ---
     B.box(M.stone, 0, 0.075, 0, 44, 0.15, 0.56);
@@ -240,7 +224,7 @@ export function buildBalcony(origin, phong, railTop) {
     B.add(new T.CylinderGeometry(0.3, 0.3, 44, 20).scale(0.25, 1, 1), M.stone, 0, railTop - 0.075, 0, 0, 0, PI / 2);
     B.box(M.gold, 0, railTop - 0.2, -0.285, 44, 0.025, 0.02);
     B.box(M.gold, 0, railTop - 0.2, 0.285, 44, 0.025, 0.02);
-    for (const s of [-1, 1]) for (let k = 0; k < 6; k++) { // tiang pagar (celah di tengah untuk Thor)
+    for (const s of [-1, 1]) for (let k = 0; k < 6; k++) {
         const x = s * (2.6 + k * 3.6);
         B.box(M.stone, x, 0.55, 0, 0.62, 1.1, 0.7);
         B.box(M.stone, x, 1.13, 0, 0.78, 0.08, 0.86);
@@ -248,8 +232,7 @@ export function buildBalcony(origin, phong, railTop) {
         for (const fz of [-0.355, 0.355]) B.box(M.gold, x, 0.6, fz, 0.36, 0.6, 0.015);
     }
 
-    // --- Fasad istana di belakang teras (z = 6): dinding relief, kolom beralur, pintu bertirai merah,
-    // jendela roset bertrasiran emas (film 0:02 kiri Hela) ---
+    // --- Fasad istana di belakang teras ---
     B.box(M.wall, 0, 12, 6.6, 44, 26, 1.2);
     const columns = [-12.2, -8.6, -5.3, -0.7, 3.6, 7.9, 12.2];
     for (const x of columns) {
@@ -257,12 +240,10 @@ export function buildBalcony(origin, phong, railTop) {
         for (let i = 0; i < 14; i++) { const a = i * PI / 7; B.cyl(M.gold, x + sin(a) * 0.43, 4.9, 5.6 + cos(a) * 0.43, 0.025, 0.03, 9.0, 5); }
         for (const [y, r] of [[0.12, 0.62], [0.35, 0.55], [9.5, 0.55], [9.75, 0.66]]) B.cyl(r === 0.55 ? M.gold : M.stone, x, y, 5.6, r, r, 0.25, 20);
     }
-    B.box(M.stone, 0, 10.4, 5.7, 44, 0.9, 1.4);              // entablatur
+    B.box(M.stone, 0, 10.4, 5.7, 44, 0.9, 1.4);
     for (const y of [10.0, 10.8]) B.box(M.gold, 0, y, 4.99, 44, 0.08, 0.06);
-    // pintu: kusen emas berlapis
     B.box(M.glass, -3, 3.6, 5.95, 3.4, 7.2, 0.1);
     for (const [x, y, w, h] of [[-3, 7.35, 4.0, 0.35], [-4.85, 3.6, 0.3, 7.4], [-1.15, 3.6, 0.3, 7.4]]) B.box(M.gold, x, y, 5.85, w, h, 0.25);
-    // jendela roset di antara kolom (x 1,45) + jendela tinggi
     for (const x of [1.45, 5.75]) {
         B.box(M.glass, x, 4.6, 5.95, 2.4, 5.6, 0.1);
         B.add(new T.TorusGeometry(1.0, 0.06, 6, 40), M.gold, x, 5.6, 5.85);
@@ -277,7 +258,6 @@ export function buildBalcony(origin, phong, railTop) {
         for (const dx of [-0.6, 0, 0.6]) B.box(M.gold, x + dx, 3.2, 5.85, 0.06, 2.8, 0.06);
         for (const dx of [-1.2, 1.2]) B.box(M.gold, x + dx, 4.2, 5.85, 0.12, 4.2, 0.12);
     }
-    // tingkat atas: jendela lengkung bercahaya hangat + mahkota puncak emas
     for (let x = -20; x <= 20; x += 2.5) {
         B.box(M.window, x, 14.6, 5.98, 0.8, 2.6, 0.05);
         B.add(new T.CircleGeometry(0.4, 12, 0, PI), M.window, x, 15.9, 5.98, 0, PI);
@@ -286,7 +266,6 @@ export function buildBalcony(origin, phong, railTop) {
     }
     B.box(M.stone, 0, 24.6, 6.2, 45, 1.0, 2.0);
     for (let x = -21; x <= 21; x += 1.75) B.add(new T.ConeGeometry(0.35, 2.4, 8), M.gold, x, 26.3, 6.0);
-    // menara sudut fasad (siluet shot lebar dari luar)
     for (const s of [-1, 1]) tower(B, M, s * 24.5, 4.5, 3.6, 34, -80);
 
     // --- Sirip miring raksasa (film 0:00 kanan): lempeng meruncing, condong ke luar balkon ---
@@ -322,7 +301,6 @@ export function buildBalcony(origin, phong, railTop) {
     // --- Menara-menara istana di luar pagar (film 0:00 kiri), naik dari jurang ---
     for (const [x, z, r, top] of [[27, -15, 3.2, 20], [36, -31, 3.8, 34], [47, -13, 2.4, 14], [58, -48, 4.4, 44], [22, -46, 2.8, 26],
         [-22, -24, 3.0, 24], [-36, -16, 2.4, 10], [-52, -46, 3.8, 36], [80, -70, 5, 52], [-85, -75, 5, 46]]) tower(B, M, x, z, r, top);
-    // jembatan lengkung penghubung antar menara
     for (const [x1, z1, x2, z2, y] of [[27, -15, 36, -31, 4], [36, -31, 58, -48, 12], [-22, -24, -52, -46, 2]]) {
         const len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(x2 - x1, z2 - z1);
         B.box(M.stone, (x1 + x2) / 2, y, (z1 + z2) / 2, 2.2, 1.0, len, 0, ang);
@@ -333,7 +311,6 @@ export function buildBalcony(origin, phong, railTop) {
     // --- Pegunungan bersalju (heightfield + vertex color salju), lantai jurang ---
     const noise = makeNoise2(21);
     const ridge = (x, z) => { let v = 0, a = 1, f = 1 / 90; for (let o = 0; o < 5; o++) { v += a * (1 - Math.abs(noise(x * f, z * f) * 2 - 1)); a *= 0.5; f *= 2.1; } return v; };
-    // [x, z pusat, putaran, lebar, kedalaman, tinggi]: mengelilingi balkon kecuali sisi istana (+Z)
     for (const [xc, zc, ry, len, depth, amp] of [[0, -330, 0, 1100, 220, 230], [0, -560, 0, 1400, 260, 330],
         [540, -120, PI / 2, 900, 220, 210], [-520, -120, -PI / 2, 900, 220, 210]]) {
         const base = -70;
@@ -365,8 +342,7 @@ export function buildBalcony(origin, phong, railTop) {
 const lerp3 = (a, b, t) => a + (b - a) * t;
 
 // ---------------------------------------------------------------------
-// KOTA ASGARD (film 1:44-2:08). Jembatan di sumbu X, gerbang emas di x = -62, kota & istana di x = -150.
-// parent: Group yang posisinya = ASGARD
+// KOTA ASGARD (film 1:44-2:08)
 // ---------------------------------------------------------------------
 export function buildAsgardCity(parent, phong) {
     const B = batcher(parent);
@@ -376,7 +352,6 @@ export function buildAsgardCity(parent, phong) {
         dark: phong(0x23222a, 0x222222, 10),
         window: new T.MeshBasicMaterial({ color: 0xffb860 }),
     };
-    // Istana utama: gugus menara emas meruncing seperti pipa organ (ikon Asgard), tertinggi di tengah
     const PX = -150;
     for (let i = 0; i < 26; i++) {
         const ring = i === 0 ? 0 : i < 9 ? 1 : 2, a = i * 2.39;
@@ -387,22 +362,20 @@ export function buildAsgardCity(parent, phong) {
         for (const y of [h * 0.25, h * 0.5]) B.add(new T.TorusGeometry(r * (1 - y / h * 0.82) + 0.3, 0.35, 6, 20), M.gold, x, y, z, PI / 2);
     }
     B.cyl(M.stone, PX, 6, 0, 26, 30, 12, 32);
-    // Kota: menara bermahkota tersebar di dataran (silinder lama diganti)
     const r = rng(9);
     for (let i = 0; i < 46; i++) {
         const ang = i * 2.4, rad = 34 + (i % 12) * 5.5 + r() * 4;
         const x = PX + cos(ang) * rad, z = sin(ang) * rad;
-        if (x > -95 && Math.abs(z) < 14) continue; // jangan menutup ujung jembatan
+        if (x > -95 && Math.abs(z) < 14) continue;
         tower(B, M, x, z, 1.6 + r() * 2.2, 10 + r() * 38, -2);
     }
-    for (let i = 0; i < 160; i++) { // blok bangunan rendah
+    for (let i = 0; i < 160; i++) {
         const x = PX + (r() - 0.5) * 150, z = (r() - 0.5) * 150;
         if (Math.hypot(x - PX, z) < 30 || (x > -95 && Math.abs(z) < 14)) continue;
         const w = 3 + r() * 6, h = 2 + r() * 9;
         B.box(M.stone, x, h / 2, z, w, h, w * (0.6 + r() * 0.8), 0, r() * PI);
         B.box(M.gold, x, h + 0.2, z, w * 0.7, 0.4, w * 0.5, 0, r() * PI);
     }
-    // Gerbang emas di ujung jembatan (latar 2:06): dua menara gerbang + tiga lengkung sabit raksasa
     for (const z of [-11, 11]) {
         B.cyl(M.gold, -62, 16, z, 1.6, 2.6, 32, 12);
         B.add(new T.ConeGeometry(1.6, 6, 12), M.gold, -62, 35, z);
@@ -412,14 +385,13 @@ export function buildAsgardCity(parent, phong) {
         const arc = new T.TorusGeometry(rad, tube, 8, 40, PI * 0.82);
         B.add(arc, M.gold, x, rise - rad, 0, 0, PI / 2, PI * 0.09);
     }
-    for (let x = -60; x <= 230; x += 24) for (const z of [-11.5, 11.5]) { // tiang pengapit jembatan bermahkota
+    for (let x = -60; x <= 230; x += 24) for (const z of [-11.5, 11.5]) {
         B.cyl(M.gold, x, 2.5, z, 0.35, 0.7, 7, 8);
         B.add(new T.TorusGeometry(1.3, 0.12, 5, 16, PI * 0.9), M.gold, x, 6.0, z + (z > 0 ? -0.9 : 0.9), 0, PI / 2, z > 0 ? 0.6 : -0.6);
     }
     B.finish();
 }
 
-// Material lantai Bifrost (dipakai lantai jembatan di world.js)
 export function bifrostMaterial(phong) {
     const tex = bifrostTex();
     tex.repeat.set(12, 1);

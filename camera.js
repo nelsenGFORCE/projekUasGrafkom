@@ -3,15 +3,11 @@ import { V3, lerp, seg, ease, PI, scene, camera } from './core.js';
 import { BALCONY, FIELD, ASGARD, SWITCH, END, colliders, head, eye, mark, hela, thorRail, thorField, odin, loki, korg, heimdall, thorAsgard } from './world.js';
 
 // =====================================================================
-// CAMERA (Orang A): collision kamera + timeline shot (pengganti semua hard cut)
-// Hanya memakai KONTRAK world.js (lihat export di bawah world.js), tidak mengubah isinya.
-// Export camera.js (dipakai main.js): direct, curTarget, camHelper, shotName, isBlocked, resetShot
+// CAMERA: collision kamera + timeline shot
 // =====================================================================
 
 // =====================================================================
 // COLLISION KAMERA (Meet 10, Method 2: shadow bounding box / prediktif)
-// Hitbox bayangan digeser dulu; kalau menabrak, gerakan dibatalkan.
-// Tambahan: dicoba per sumbu supaya kamera "meluncur" di permukaan dinding.
 // =====================================================================
 const camSize = new V3(1, 1, 1);
 const camBB = new THREE.Box3();
@@ -22,7 +18,6 @@ scene.add(camHelper);
 
 const hits = (bb) => colliders.some((c) => bb.intersectsBox(c));
 
-// Satu langkah kecil: cek shadow BB, kalau nabrak coba per sumbu (slide)
 function stepCamera(delta) {
     shadowBB.setFromCenterAndSize(camera.position.clone().add(delta), camSize);
     if (!hits(shadowBB)) {
@@ -35,11 +30,9 @@ function stepCamera(delta) {
         shadowBB.setFromCenterAndSize(camera.position.clone().add(step), camSize);
         if (!hits(shadowBB)) camera.position.add(step);
     }
-    return true; // blocked
+    return true;
 }
 
-// Gerakan dipecah per 0.5 unit supaya tidak "tunneling" (loncat menembus dinding
-// saat target sudah jauh di balik dinding)
 function moveCamera(desired) {
     const delta = desired.clone().sub(camera.position);
     const n = Math.max(1, Math.ceil(delta.length() / 0.5));
@@ -51,13 +44,9 @@ function moveCamera(desired) {
 
 // =====================================================================
 // TIMELINE KAMERA (pengganti semua hard cut, 1 take tanpa potong)
-// Setiap shot mengembalikan {pos, target, fov, roll}.
-// blend = durasi transisi halus dari posisi kamera sebelumnya (0 = langsung,
-// hanya dipakai saat layar putih oleh kilat petir).
 // =====================================================================
 const val = (v) => (typeof v === 'function' ? v() : v);
 
-// Keyframe dengan transisi ease selama `dur` detik setelah tiap key
 function track(t, keys, dur) {
     let i = 0;
     while (i + 1 < keys.length && keys[i + 1][0] <= t) i++;
@@ -68,19 +57,16 @@ function track(t, keys, dur) {
     return typeof cur === 'number' ? lerp(prev, cur, p) : prev.clone().lerp(cur, p);
 }
 
-// Arah pandang diinterpolasi lewat yaw/pitch (bukan titik target), supaya pan antara dua orang di kiri-kanan
-// kamera berputar mulus, tidak membalik saat garis target lewat dekat kamera.
 const yawPitch = (d) => [Math.atan2(d.x, d.z), Math.asin(THREE.MathUtils.clamp(d.y, -1, 1))];
 function lookLerp(pos, fromT, toT, p, sense = 0) {
     const a = fromT.clone().sub(pos), b = toT.clone().sub(pos);
     const [ya, pa] = yawPitch(a.clone().normalize()), [yb, pb] = yawPitch(b.clone().normalize());
     let dy = ((yb - ya + 3 * PI) % (2 * PI)) - PI;
-    if (sense && Math.abs(dy) > PI / 2 && Math.sign(dy) !== sense) dy += 2 * PI * sense; // ikut arah lengkung kamera
-    else if (!sense && dy < -PI * 0.9) dy += 2 * PI; // putaran ~180 derajat: selalu ke arah yang sama
+    if (sense && Math.abs(dy) > PI / 2 && Math.sign(dy) !== sense) dy += 2 * PI * sense;
+    else if (!sense && dy < -PI * 0.9) dy += 2 * PI;
     const y = ya + dy * p, pt = lerp(pa, pb, p);
     return pos.clone().add(new V3(Math.sin(y) * Math.cos(pt), Math.sin(pt), Math.cos(y) * Math.cos(pt)).multiplyScalar(lerp(a.length(), b.length(), p)));
 }
-// track() untuk target: transisi berupa putaran arah pandang dari posisi kamera pos
 function trackLook(t, keys, dur, pos, sense = 0) {
     let i = 0;
     while (i + 1 < keys.length && keys[i + 1][0] <= t) i++;
@@ -89,7 +75,6 @@ function trackLook(t, keys, dur, pos, sense = 0) {
     return lookLerp(pos, val(keys[i - 1][1]), cur, ease(seg(t, keys[i][0], keys[i][0] + dur)), sense);
 }
 
-// track() untuk posisi: bergerak melengkung mengelilingi center (koordinat silinder), tidak memotong lurus di atas kepala
 function trackArc(t, keys, dur, center, out = {}) {
     let i = 0;
     while (i + 1 < keys.length && keys[i + 1][0] <= t) i++;
@@ -105,39 +90,30 @@ function trackArc(t, keys, dur, center, out = {}) {
 
 const orbitPos = (center, r, h, a) => center.clone().add(new V3(Math.sin(a) * r, h, Math.cos(a) * r));
 const at = (o, x, y, z) => o.clone().add(new V3(x, y, z));
-// Semua posisi di balkon/padang dihitung dari karakter & penanda tulang (world.js), jadi framing ikut
-// kalau Orang B memindah karakter. Pergantian shot = detik potongan di film (sinkron dengan audio asli).
 
-// --- Balkon: Thor melengkung ke belakang di atas pagar (kepala menggantung ke -Z, wajah ke atas),
-// Hela berdiri di lantai teras membungkuk di atasnya, menghadap -Z ---
+// --- Balkon: Thor melengkung di atas pagar ---
 const B = BALCONY;
 const helaH = () => head(hela);
 const railH = () => head(thorRail);
-// Close-up Hela di atas Thor: kamera di luar pagar (melayang di atas jurang) setinggi kepala Thor,
-// sedikit di bawah wajah Hela; kepala Thor di latar depan bawah (seperti film 0:06)
 const helaClose = (side = 0.35) => helaH().add(new V3(side * 0.7, -0.24, -0.8));
-// Wajah Thor dari atas, dari arah dadanya: puncak kepala di atas layar, papan pagar di latar (film 0:16);
-// sedikit dari sisi kanannya (Hela di sisi kirinya)
 const faceFrom = (d) => railH().add(new V3(-0.15 * d, 1.1 * d, -0.75 * d));
-// Kilasan vision: Odin sendirian di padang, makin dekat tiap kilasan
 const odinFar = (d) => () => ({ pos: at(odin.position, 0.2, 1.45, d), target: at(odin.position, 0, 1.15, 0), fov: 35 });
 
 // --- Padang: Thor (setelah berbalik) menghadap -Z ke Odin; posisi relatif FIELD ---
 const F = FIELD;
 const fThorH = () => head(thorField);
 const odinH = () => head(odin);
-const TMCU = () => at(F, 0.15, 1.45, -1.5);      // Thor berlutut, medium close-up dari depan
+const TMCU = () => at(F, 0.15, 1.45, -1.5);
 const TMCU_T = () => fThorH().add(new V3(0, -0.12, 0));
-const OCU = () => at(F, 0.25, 1.3, -1.3);        // dari tempat yang sama: whip pan ke Odin (sedikit dari bawah)
-const OTS_T = () => at(F, 0.75, 1.55, 2.2);      // dari balik bahu Thor (berlutut) ke Odin
-const OTS_STAND = () => at(F, 0.9, 1.9, 3.0);  // sama, saat Thor masih berdiri (0:24-0:31); cukup ke samping supaya Odin (tepat di belakang Thor) ter-reveal
-const OTS_O = () => at(odin.position, 0.42, 1.85, -0.85); // dari balik bahu Odin ke Thor (high angle)
-const WIDE = () => at(F, 0.9, 1.6, 3.5);         // lebar dari belakang Thor: Odin berjalan pergi
-const ODIN_BACK = () => local(odin, 0.9, 1.7, -2.6);  // 3/4 dari belakang kanan (film 1:25)
-const ODIN_TURN = () => local(odin, -2.6, 1.35, 3.6);   // 3/4 depan: wajah Odin menunduk (film 1:20)
-const odinMid = () => odinH().add(new V3(-0.3, -0.32, 0)); // setengah badan, Odin di kanan frame
+const OCU = () => at(F, 0.25, 1.3, -1.3);
+const OTS_T = () => at(F, 0.75, 1.55, 2.2);
+const OTS_STAND = () => at(F, 0.9, 1.9, 3.0);
+const OTS_O = () => at(odin.position, 0.42, 1.85, -0.85);
+const WIDE = () => at(F, 0.9, 1.6, 3.5);
+const ODIN_BACK = () => local(odin, 0.9, 1.7, -2.6);
+const ODIN_TURN = () => local(odin, -2.6, 1.35, 3.6);
+const odinMid = () => odinH().add(new V3(-0.3, -0.32, 0));
 const odinTight = () => odinH().add(new V3(-0.15, -0.2, 0));
-// [detik potongan film, posisi, target, fov]; kamera mulai bergerak 0,3 s sebelum potongan
 const dialog = [
     [31.0, TMCU, TMCU_T, 40], [35.6, OCU, odinMid, 14], [40.2, TMCU, TMCU_T, 40], [44.0, OCU, odinTight, 10],
     [49.6, TMCU, TMCU_T, 40], [52.6, OTS_T, () => odinH().add(new V3(0, -0.45, 0)), 22], [58.8, OTS_O, () => fThorH().add(new V3(-0.45, -0.35, 0)), 24], [61.2, OTS_T, () => odinH().add(new V3(0, -0.45, 0)), 22],
@@ -172,7 +148,7 @@ const shots = [
     { name: 'Dolly in: Thor berdiri di padang', from: SWITCH.toField, to: 24.2,
         fn: (t, p) => ({ pos: at(F, 0.3, 1.5, lerp(5.5, 4.8, p)), target: at(F, 0, 1.1, 0), fov: 38 }) },
     { name: 'OTS: Thor berbalik ke Odin', from: 24.2, to: 30.7, blend: 0.8,
-        fn: () => ({ pos: OTS_STAND(), target: odinH().lerp(fThorH(), 0.3), fov: 35 }) }, // punggung Thor di kiri frame, Odin di kanan (film 0:24)
+        fn: () => ({ pos: OTS_STAND(), target: odinH().lerp(fThorH(), 0.3), fov: 35 }) },
     { name: 'Yaw + zoom: dialog Thor <-> Odin (whip pan)', from: 30.7, to: 85.9, blend: 0.6,
         fn: (t) => { const arc = {}; const pos = trackArc(t, dialogKeys(1), 0.6, F, arc); return { pos, target: trackLook(t, dialogKeys(2), 0.6, pos, arc.sense), fov: track(t, dialogKeys(3), 0.6) }; } },
     { name: 'ORBIT + crane mundur: Thor sendirian', from: 85.9, to: SWITCH.toBalcony, blend: 1.2,
@@ -225,11 +201,11 @@ const shots = [
 
 let shotIdx = -1, curRoll = 0, startFov = 55, startRoll = 0, blocked = false;
 const startPos = new V3(), startTarget = new V3();
-export const curTarget = new V3(); // titik yang sedang dilihat kamera (dipakai world.js & free cam)
+export const curTarget = new V3();
 
 export const shotName = () => (shots[shotIdx] ? shots[shotIdx].name : '-');
 export const isBlocked = () => blocked;
-export function resetShot() { shotIdx = -1; } // dipanggil saat seek/restart
+export function resetShot() { shotIdx = -1; }
 
 export function direct(t) {
     const i = shots.findIndex((s) => t >= s.from && t < s.to);
@@ -237,7 +213,7 @@ export function direct(t) {
     const s = shots[i];
     let cut = false;
     if (i !== shotIdx) {
-        cut = shotIdx >= 0 && !s.blend; // potongan langsung: kamera pindah dulu, collision berlaku sesudahnya
+        cut = shotIdx >= 0 && !s.blend;
         shotIdx = i;
         startPos.copy(camera.position);
         startTarget.copy(curTarget);
@@ -255,7 +231,7 @@ export function direct(t) {
     camera.updateProjectionMatrix();
     camera.lookAt(target);
     curRoll = lerp(startRoll, d.roll ?? 0, b);
-    camera.rotateZ(curRoll); // roll
+    camera.rotateZ(curRoll);
     camBB.setFromCenterAndSize(camera.position, camSize);
     camHelper.material.color.set(blocked ? 'red' : 'lime');
 }

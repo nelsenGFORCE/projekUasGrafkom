@@ -5,7 +5,6 @@ const { PI, sin, cos } = Math;
 const random = T.MathUtils.seededRandom;
 const basic = (color) => new T.MeshBasicMaterial({ color });
 
-// Noise periodik dengan beberapa skala. Dipakai bersama untuk awan, lantai dan rumput.
 export function noiseTexture() {
     const size = 512;
     const values = new Float32Array(size * size);
@@ -79,7 +78,6 @@ export function skyDome(noise) {
     return dome;
 }
 
-// Satu draw call per material per set. Hanya dekorasi statis masuk batch.
 function architecture(parent) {
     const batches = new Map();
     function add(g, m, x, y, z, rz = 0, ry = 0) {
@@ -122,7 +120,6 @@ function palace(parent, noise, phong, haloMap) {
     const lit = basic(0xffbd65);
     const flames = [];
     pavement(parent, noise, phong, false);
-    // Dinding belakang, balkon, pilar beralur dan ambang berlapis.
     box(dark, 0, 10, -20, 42, 22, 0.8);
     box(stone, 0, 17.9, 0, 35, 0.8, 40);
     box(dark, 0, 9, 19, 32, 18, 1);
@@ -175,7 +172,6 @@ function palace(parent, noise, phong, haloMap) {
                 column(lit, x + 0.23 * sin(a), 1.72, z + 0.23 * cos(a), 0.01, 0.11, 0.32 + random() * 0.62, 6);
             }
         }
-        // Vitrase berlipat, dengan pinggiran emas pada kedua sisi.
         const drape = new T.PlaneGeometry(12, 19, 120, 8);
         const pos = drape.attributes.position;
         for (let i = 0; i < pos.count; i++) {
@@ -192,7 +188,6 @@ function palace(parent, noise, phong, haloMap) {
         const a = (i * PI) / 16;
         box(gold, 3.24 * sin(a), 0.017, 3.24 * cos(a), 0.084, 0.015, 0.29, 0, a);
     }
-    // Tangga, singgasana dan ornamen matahari.
     for (let i = 0; i < 5; i++) {
         box(stone, 0, 0.1 + 0.2 * i, -6 - i * 0.17, 6 - i * 0.42, 0.2, 4 - i * 0.34);
         box(gold, 0, 0.18 + 0.2 * i, -4 - i * 0.34, 6 - i * 0.42, 0.038, 0.04);
@@ -227,7 +222,6 @@ export function meadow(parent, noise, phong) {
     map.source = new T.Source({ ...noise.image, data });
     map.repeat.set(15, 15);
     map.needsUpdate = true;
-    // bukit landai ke +Z; ke -Z (di belakang Odin) padang rata lalu jatuh jadi tebing ke laut
     const height = (x, z) =>
         Math.min(1, Math.max(0, z < 0 ? 0 : (Math.abs(x) - 2) * 0.12, (z - 25) * 0.07)) *
         (0.68 * sin(0.19 * x + 0.13 * z) + 0.37 * cos(0.29 * z) + 1.1) -
@@ -236,12 +230,10 @@ export function meadow(parent, noise, phong) {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)) - 0.035);
     g.computeVertexNormals();
-    // Ratakan kontras tekstur tanah agar bayangan rumput tetap terbaca.
     const land = new T.Mesh(g, phong(0x889452, 0x050604, 4, { map }));
     land.receiveShadow = true;
     parent.add(land);
 
-    // Rumpun berbentuk bilah bersilang. Angin menggeser ujungnya di GPU.
     const blades = [],
         colors = [];
     for (let i = 0; i < 44700; i++) {
@@ -327,7 +319,6 @@ function city(parent, noise, phong) {
     for (const x of [-30, -10, 10, 30]) tower(x, -80, 60, 4.1);
     for (let i = -8; i <= 8; i++) tower(i * 5, -95 + random() * 9, 90 - Math.abs(i) * 6 + random() * 12, 4.2);
     for (const s of [-1, 1]) {
-        // Punggung pegunungan di balik kota.
         for (let i = 0; i < 32; i++) {
             const x = s * (82 + random() * 52),
                 z = -156 + random() * 229;
