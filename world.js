@@ -38,7 +38,8 @@ scene.add(sun.target);
 const flashLight = new THREE.PointLight(0xcfdcff, 0, 0, 1);
 scene.add(flashLight);
 
-const eyeLight = new THREE.PointLight(0x9fc4ff, 0, 1.5, 0);
+// jangkauan pendek: cukup menerangi wajah, tidak sampai ke armor dada
+const eyeLight = new THREE.PointLight(0x9fc4ff, 0, 0.3, 0);
 scene.add(eyeLight);
 
 const handLight = new THREE.PointLight(0x9fc4ff, 0, 3, 1);
@@ -582,6 +583,45 @@ const flyGlow = glowSprite(7);
 const sparkMat = new THREE.LineBasicMaterial({ color: 0xdde8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
 const sparks = Array.from({ length: 4 }, () => new THREE.Line(new THREE.BufferGeometry(), sparkMat));
 sparks.forEach((s) => scene.add(s));
+// percikan petir yang merambat di tubuh Thor saat melawan pasukan (1:55-2:08)
+// tabung tipis, bukan Line: garis WebGL selalu 1 piksel dan nyaris tak terlihat
+// tanpa depth test karena titik awalnya tulang di dalam badan
+const sparkCoreMat = new THREE.MeshBasicMaterial({ color: 0xeef4ff, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false });
+const sparkHaloMat = new THREE.SpriteMaterial({ map: glowTex, color: 0x7fa8ff, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false });
+const SPARK_PTS = 12;
+const bodySparks = Array.from({ length: 4 }, () => {
+    const core = new THREE.Mesh(new THREE.BufferGeometry(), sparkCoreMat);
+    const fork = new THREE.Mesh(new THREE.BufferGeometry(), sparkCoreMat);
+    [core, fork].forEach((m) => { m.frustumCulled = false; scene.add(m); });
+    // halo lembut: deretan sprite bergradasi di sepanjang petir, bukan tabung bertepi tajam
+    const halo = Array.from({ length: 6 }, () => { const h = new THREE.Sprite(sparkHaloMat); h.scale.setScalar(0.09); scene.add(h); return h; });
+    const glow = glowSprite(0.12);
+    glow.material.depthTest = false;
+    scene.add(glow);
+    return { core, fork, halo, glow, next: 0, on: false, bone: null, dir: new V3(), len: 0, jit: [], forkAt: 0, forkDir: new V3() };
+});
+const thorAsgBones = [];
+let thorAsgShoulder = null;
+
+const zigzag = (pts) => {
+    const path = new THREE.CurvePath();
+    for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1])); // patah-patah, bukan melengkung
+    return path;
+};
+// inti putih tipis + cabang kecil + glow lembut, seperti petir di film
+function arc(s, from, to) {
+    const pts = s.jit.map((j, i) => from.clone().lerp(to, i / (s.jit.length - 1)).add(j));
+    s.core.geometry.dispose();
+    s.core.geometry = new THREE.TubeGeometry(zigzag(pts), 44, 0.0045, 5);
+    const base = pts[s.forkAt];
+    const tip = base.clone().addScaledVector(s.forkDir, from.distanceTo(to) * 0.35);
+    const fpts = [0, 1, 2, 3].map((k) => base.clone().lerp(tip, k / 3).add(k ? s.jit[k + 2].clone().multiplyScalar(0.6) : new V3()));
+    s.fork.geometry.dispose();
+    s.fork.geometry = new THREE.TubeGeometry(zigzag(fpts), 12, 0.0025, 4);
+    s.halo.forEach((h, k) => h.position.copy(pts[Math.round((k + 0.5) * (pts.length - 1) / s.halo.length)]));
+}
 
 let helaArms = null;
 let helaSpine = [];
@@ -608,7 +648,7 @@ const hairTex = (() => {
 })();
 const HAIR = { pos: new V3(0, 1.79, 0.165), scale: new V3(0.087, 0.11, 0.112), tilt: -0.42 };
 function addHairCap(model) {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, 2 * PI, 0, PI / 2), phong(0xffffff, 0x222222, 15, { map: hairTex }));
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, 2 * PI, 0, PI / 2), phong(0xffffff, 0x222222, 15, { map: hairTex, side: THREE.DoubleSide }));
     cap.position.copy(HAIR.pos);
     cap.scale.copy(HAIR.scale);
     cap.rotation.x = HAIR.tilt;
@@ -650,7 +690,10 @@ loader.load('thor.glb', (gltf) => {
         eyeGlow.position.set(-0.013, -0.0006, -0.0112);
         p.userData.marks.eye.add(eyeGlow);
         if (p === thorRail) p.userData.marks.rhand.add(handGlow, handLight);
-        if (p === thorAsgard) p.userData.marks.head.add(flyGlow, thorBoltLight);
+        if (p === thorAsgard) {
+            p.userData.marks.head.add(flyGlow, thorBoltLight);
+            m.traverse((o) => { if (o.isBone && /Spine|Neck|UpperArm|Forearm|-Hand_/.test(o.name)) thorAsgBones.push(o); if (o.isBone && /L-UpperArm/.test(o.name)) thorAsgShoulder = o; });
+        }
     });
 });
 loader.load('hela.glb', (gltf) => {
@@ -904,7 +947,40 @@ function updateWorld(t, camTarget) {
         flapCape(thorAsgard, t, flying ? 1 - 0.7 * up : 0);
     }
     flyGlow.material.opacity = flying ? 0.9 : 0;
-    thorBoltLight.intensity = t >= FLIGHT[0] ? (flying ? 80 : 30 * (1 - 0.6 * seg(t, 125, 127))) + Math.random() * 40 : 0;
+    const crack = t >= FLIGHT[0] && thorAsgBones.length ? (flying ? 1 : 0.5 + 0.5 * ease(seg(t, 126, 126.6))) : 0;
+    sparkCoreMat.opacity = crack;
+    sparkHaloMat.opacity = 0.6 * crack;
+    const clock = performance.now() / 1000; // jam nyata: tetap berkedip walau cutscene di-pause
+    bodySparks.forEach((s, i) => {
+        // petir pertama: dari mata yang menyala turun ke bahu (seperti di film 2:06)
+        const fromEye = i === 0 && glowAsg > 0.5 && thorAsgShoulder;
+        if (clock > s.next) {
+            // bentuk ditahan 0,15-0,4 detik, bukan diganti tiap frame
+            s.next = clock + 0.15 + 0.25 * Math.random();
+            s.on = Math.random() < (fromEye ? 0.9 : 0.6);
+            s.bone = thorAsgBones[Math.floor(Math.random() * thorAsgBones.length)];
+            s.dir.set(Math.random() - 0.5, Math.random() - 0.8, Math.random() - 0.5).normalize();
+            s.len = 0.2 + 0.2 * Math.random();
+            const jitter = fromEye ? 0.035 : 0.045;
+            s.jit = Array.from({ length: SPARK_PTS }, (_, k) => (k === 0 || k === SPARK_PTS - 1 ? new V3()
+                : new V3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(jitter)));
+            s.forkAt = 3 + Math.floor(Math.random() * 5);
+            s.forkDir.set(Math.random() - 0.5, Math.random() - 0.7, Math.random() - 0.5).normalize();
+        }
+        const show = crack > 0 && s.on && s.bone;
+        s.core.visible = !!show;
+        s.fork.visible = !!show && !fromEye; // cabang dari petir mata memotong pipi
+        s.halo.forEach((h) => (h.visible = !!show));
+        s.glow.material.opacity = show ? crack * 0.7 : 0;
+        if (!show) return;
+        const from = fromEye ? eyeGlows[1].getWorldPosition(new V3()) : s.bone.getWorldPosition(new V3());
+        const to = fromEye ? thorAsgShoulder.getWorldPosition(new V3()).add(new V3(0, 0.08, 0)) : from.clone().addScaledVector(s.dir, s.len);
+        arc(s, from, to);
+        s.glow.position.copy(from);
+    });
+    // lampu ini ada di dalam kepala: setelah mendarat harus padam sebelum close-up 2:06, kalau tidak dada dan kerah ikut menyala
+    const boltFade = flying ? 1 : 1 - seg(t, FLIGHT[1], 126);
+    thorBoltLight.intensity = t >= FLIGHT[0] ? ((flying ? 80 : 30) + Math.random() * 40) * boltFade : 0;
     const trailOp = t < FLIGHT[0] ? 0 : flying ? 0.9 : 0.9 * (1 - seg(t, FLIGHT[1], FLIGHT[1] + 0.6));
     trailMat.opacity = trailOp;
     if (trailOp > 0) {
