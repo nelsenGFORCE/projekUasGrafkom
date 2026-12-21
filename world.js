@@ -574,7 +574,9 @@ const glowSprite = (scale) => {
     s.scale.setScalar(scale);
     return s;
 };
-const eyeGlows = [glowSprite(0.09), glowSprite(0.09)];
+const eyeGlows = [glowSprite(0.05), glowSprite(0.05)];
+// tanpa depth test: kalau tidak, alis dan pipi memotong separuh cahayanya
+eyeGlows.forEach((g) => (g.material.depthTest = false));
 const handGlow = glowSprite(0.35);
 const flyGlow = glowSprite(7);
 const sparkMat = new THREE.LineBasicMaterial({ color: 0xdde8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
@@ -643,7 +645,10 @@ loader.load('thor.glb', (gltf) => {
                 return chain;
             });
         }
-        p.userData.marks.eye.add(eyeGlows[i === 0 ? 0 : 1]);
+        const eyeGlow = eyeGlows[i === 0 ? 0 : 1];
+        // titik 'eye' ada di sudut luar mata; geser ke tengah bola mata kiri (diukur di tulang kepala)
+        eyeGlow.position.set(-0.013, -0.0006, -0.0112);
+        p.userData.marks.eye.add(eyeGlow);
         if (p === thorRail) p.userData.marks.rhand.add(handGlow, handLight);
         if (p === thorAsgard) p.userData.marks.head.add(flyGlow, thorBoltLight);
     });
@@ -872,7 +877,7 @@ function updateWorld(t, camTarget) {
     const glow = Math.max(glowRail, glowAsg);
     eyeGlows.forEach((g, i) => {
         g.material.opacity = i === 0 ? glowRail : glowAsg;
-        g.scale.setScalar(0.09 + 0.02 * Math.sin(t * 30) * glow);
+        g.scale.setScalar(0.05 + 0.012 * Math.sin(t * 30) * glow);
     });
     eyeGlows[glowRail > 0 ? 0 : 1].getWorldPosition(eyeLight.position);
     eyeLight.intensity = 0.8 * glow;
